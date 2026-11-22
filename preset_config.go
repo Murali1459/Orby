@@ -174,7 +174,7 @@ func validatePythonIDEConfig(config *pythonIDEConfig) error {
 	}
 	reserved := map[string]bool{
 		"/query": true, "/connect": true, "/disconnect": true,
-		"/connection-status": true, "/plugin-options": true,
+		"/connection-status": true, "/plugin-options": true, "/bootstrap": true,
 	}
 	if reserved[config.Path] || strings.HasPrefix(config.Path, "/static/") {
 		return fmt.Errorf("python IDE path %q conflicts with an existing route", config.Path)

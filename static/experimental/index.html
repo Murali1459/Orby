@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="void">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Orby — Experimental UI</title>
+  <meta name="description" content="Experimental Observatory interface for the Orby read-only database workbench.">
+  <link rel="icon" href="/static/icons/orby.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="console.css">
+  <link rel="stylesheet" href="panels.css">
+</head>
+<body>
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4.5 4.5"/></symbol>
+    <symbol id="i-command" viewBox="0 0 24 24"><path d="M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3Z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5 18.5 12 8 18.5Z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v5.5l-4 2.5v-8Z"/></symbol>
+    <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+    <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></symbol>
+    <symbol id="i-braces" viewBox="0 0 24 24"><path d="M8 4H7a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2 2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h1M16 4h1a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-1"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.8 6.8 0 0 0 9.7 9.7Z"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l2.5 7L14 5l2.5 7H21"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5Z"/><path d="M8 3v6h8V3M8 15h8v6H8z"/></symbol>
+    <symbol id="i-duplicate" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/><path d="M14 11v6M11 14h6"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5 10-11"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19Z"/><path d="M12 9v5M12 17.5v.5"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.7M20 4v7h-7"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></symbol>
+    <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 9-12h-6Z"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-panel-left" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+    <symbol id="i-panel-right" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/></symbol>
+  </svg>
+
+  <div class="ambient" aria-hidden="true">
+    <div class="aurora aurora-one"></div>
+    <div class="aurora aurora-two"></div>
+    <div class="aurora aurora-three"></div>
+    <div class="starfield"></div>
+    <div class="grain"></div>
+  </div>
+
+  <div class="app">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button type="button" class="icon-btn rail-toggle" id="rail-toggle" aria-label="Toggle connections rail" title="Toggle connections rail">
+          <svg class="i"><use href="#i-panel-left"/></svg>
+        </button>
+        <a class="brand" href="/experimental/" aria-label="Orby experimental UI home">
+          <span class="brand-orb">
+            <img src="/static/icons/orby.svg" alt="">
+            <span class="brand-ring" aria-hidden="true"></span>
+          </span>
+          <span class="brand-type"><strong>Orby</strong><small>observatory</small></span>
+        </a>
+        <span class="exp-chip" title="Experimental UI">Experimental</span>
+      </div>
+
+      <button type="button" class="search-trigger" id="cmdk-open" aria-label="Open command palette">
+        <svg class="i"><use href="#i-search"/></svg>
+        <span class="search-copy">Search connections, run a command<span class="search-dim">…</span></span>
+        <span class="keycap-group"><kbd>⌘</kbd><kbd>K</kbd></span>
+      </button>
+
+      <div class="topbar-right">
+        <span class="live-chip"><span class="live-dot"></span>Session live</span>
+        <span class="readonly-chip"><svg class="i"><use href="#i-check"/></svg>Read only</span>
+        <a class="ghost-btn classic-link" href="/" title="Return to classic UI">
+          <svg class="i classic-arrow"><use href="#i-arrow"/></svg><span>Classic UI</span>
+        </a>
+        <button type="button" class="icon-btn" id="theme-toggle" aria-label="Switch to daylight theme" title="Switch theme">
+          <svg class="i theme-moon"><use href="#i-moon"/></svg>
+          <svg class="i theme-sun"><use href="#i-sun"/></svg>
+        </button>
+        <span class="mission-clock" id="mission-clock" title="Local time">21:04</span>
+        <button type="button" class="icon-btn inspector-toggle" id="inspector-toggle" aria-label="Toggle settings panel" title="Toggle settings panel">
+          <svg class="i"><use href="#i-panel-right"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="workspace" id="workspace">
+      <button type="button" class="scrim" id="scrim" aria-label="Close panel" tabindex="-1"></button>
+
+      <aside class="rail" id="rail" aria-label="Saved connections">
+        <div class="rail-head">
+          <div>
+            <p class="eyebrow">Mission control</p>
+            <h1>Connections</h1>
+          </div>
+          <button type="button" class="icon-btn icon-btn-accent" id="new-connection" aria-label="New connection" title="New connection">
+            <svg class="i"><use href="#i-plus"/></svg>
+          </button>
+        </div>
+
+        <div class="rail-tools">
+          <div class="mini-seg" id="conn-filter" role="group" aria-label="Filter connections by engine">
+            <button type="button" data-filter="all" class="is-active">All</button>
+            <button type="button" data-filter="aerospike">AS</button>
+            <button type="button" data-filter="redis">Redis</button>
+          </div>
+          <button type="button" class="icon-btn" id="rail-sort" aria-label="Sort connections" title="Sort connections">
+            <svg class="i"><use href="#i-sliders"/></svg>
+          </button>
+        </div>
+
+        <div class="rail-scroll" id="connection-list"></div>
+
+        <div class="rail-foot">
+          <div class="telemetry">
+            <div class="telemetry-head">
+              <span class="eyebrow">Session telemetry</span>
+              <span class="live-flag"><span class="live-dot"></span>live</span>
+            </div>
+            <div class="telemetry-grid">
+              <div class="telemetry-stat"><strong data-telemetry="queries">0</strong><span>queries</span></div>
+              <div class="telemetry-stat"><strong data-telemetry="success">100</strong><span>success %</span></div>
+              <div class="telemetry-stat"><strong data-telemetry="latency">0</strong><span>last ms</span></div>
+            </div>
+          </div>
+          <button type="button" class="rail-settings" id="rail-settings">
+            <span class="rail-settings-icon"><svg class="i"><use href="#i-layers"/></svg></span>
+            <span><strong>Workspace</strong><small id="workspace-summary">0 connections · local session</small></span>
+            <svg class="i rail-settings-arrow"><use href="#i-chevron"/></svg>
+          </button>
+        </div>
+      </aside>
+
+      <main class="console" aria-label="Query console">
+        <header class="console-head">
+          <div class="console-id">
+            <div class="console-title">
+              <span class="connection-pulse" id="console-pulse"></span>
+              <strong id="active-conn-name">No connection</strong>
+              <span class="crumb-sep">/</span>
+              <span class="console-env" id="active-env">—</span>
+            </div>
+          </div>
+          <div class="console-chips">
+            <span class="chip" title="Rows in the last result"><svg class="i"><use href="#i-layers"/></svg><b id="stat-rows">—</b> rows</span>
+          </div>
+          <div class="console-actions">
+            <button type="button" class="ghost-btn icon-only" id="clear-outputs" aria-label="Clear output" title="Clear output"><svg class="i"><use href="#i-trash"/></svg></button>
+          </div>
+        </header>
+
+        <div class="output-scroll" id="output-scroll">
+          <div class="empty-state" id="empty-state" hidden>
+            <div class="orbital-stage" aria-hidden="true">
+              <svg viewBox="0 0 420 420" class="orbital-svg">
+                <defs>
+                  <radialGradient id="core-grad" cx="38%" cy="32%" r="70%">
+                    <stop offset="0" stop-color="#c9c4ff"/>
+                    <stop offset=".42" stop-color="#8f7dff"/>
+                    <stop offset=".78" stop-color="#5b49d8"/>
+                    <stop offset="1" stop-color="#221d5c"/>
+                  </radialGradient>
+                  <linearGradient id="ring-a" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0" stop-color="#54e0e8" stop-opacity="0"/>
+                    <stop offset=".3" stop-color="#54e0e8" stop-opacity=".85"/>
+                    <stop offset=".7" stop-color="#8f7dff" stop-opacity=".9"/>
+                    <stop offset="1" stop-color="#8f7dff" stop-opacity="0"/>
+                  </linearGradient>
+                  <linearGradient id="ring-b" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0" stop-color="#8f7dff" stop-opacity="0"/>
+                    <stop offset=".5" stop-color="#b2a8ff" stop-opacity=".75"/>
+                    <stop offset="1" stop-color="#8f7dff" stop-opacity="0"/>
+                  </linearGradient>
+                  <filter id="core-glow" x="-80%" y="-80%" width="260%" height="260%">
+                    <feGaussianBlur stdDeviation="14" result="blur"/>
+                    <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+                  </filter>
+                </defs>
+                <g class="orbital-rings">
+                  <g class="orbit orbit-1"><ellipse cx="210" cy="210" rx="178" ry="66" stroke="url(#ring-a)" stroke-width="1.4" fill="none"/><circle class="satellite" cx="388" cy="210" r="4.5"/></g>
+                  <g class="orbit orbit-2"><ellipse cx="210" cy="210" rx="142" ry="104" stroke="url(#ring-b)" stroke-width="1" fill="none" opacity=".8"/><circle class="satellite sat-b" cx="352" cy="210" r="3"/></g>
+                  <g class="orbit orbit-3"><ellipse cx="210" cy="210" rx="104" ry="36" stroke="url(#ring-a)" stroke-width="1" fill="none" opacity=".6"/></g>
+                </g>
+                <circle class="orbital-core" cx="210" cy="210" r="44" fill="url(#core-grad)"/>
+                <circle class="orbital-core-rim" cx="210" cy="210" r="62" fill="none" stroke="rgba(160,150,255,.25)" stroke-dasharray="2 6"/>
+              </svg>
+            </div>
+            <p class="eyebrow">Orbital observatory</p>
+            <h2>The console is listening.</h2>
+            <p class="empty-copy">Pick a connection, compose a read-only query, and results will land here as inspectable blocks.</p>
+            <div class="empty-hints">
+              <span><kbd>⌘</kbd><kbd>K</kbd> commands</span>
+              <span><kbd>⌘</kbd><kbd>↵</kbd> run</span>
+              <span><kbd>Tab</kbd> complete</span>
+            </div>
+          </div>
+          <div class="output-area" id="output-area"></div>
+        </div>
+
+        <div class="composer-dock">
+          <section class="filter-panel" id="filter-panel" hidden aria-label="Expression filters">
+            <div class="filter-head">
+              <div class="filter-title"><span class="filter-glyph"><svg class="i"><use href="#i-filter"/></svg></span><div><strong>Expression builder</strong><small>Native Aerospike filter, applied before the scan</small></div></div>
+              <button type="button" class="icon-btn" id="close-filter" aria-label="Close filters"><svg class="i"><use href="#i-x"/></svg></button>
+            </div>
+            <div class="filter-body" id="filter-body"></div>
+            <div class="filter-foot">
+              <div class="filter-foot-left">
+                <button type="button" class="ghost-btn" id="add-condition"><svg class="i"><use href="#i-plus"/></svg>Condition</button>
+                <button type="button" class="ghost-btn" id="add-group"><svg class="i"><use href="#i-layers"/></svg>Group</button>
+              </div>
+              <div class="filter-foot-right">
+                <button type="button" class="ghost-btn" id="reset-filter">Reset</button>
+                <button type="button" class="btn primary small" id="apply-filter">Apply filter</button>
+              </div>
+            </div>
+          </section>
+
+          <div class="composer" id="composer">
+            <div class="composer-line">
+              <span class="prompt-glyph" id="prompt-glyph">›</span>
+              <div class="composer-fields" id="composer-fields"></div>
+            </div>
+
+            <div class="composer-foot">
+              <div class="composer-meta">
+                <span class="composer-status" id="composer-status"><span class="dot ok"></span>Ready · read-only</span>
+                <span class="composer-context" id="composer-context">test.users</span>
+              </div>
+              <div class="composer-foot-right">
+                <div class="format-seg" id="format-seg" role="group" aria-label="Output format for new results" title="Output format for new results">
+                  <button type="button" data-format="json" class="is-active" title="JSON" aria-label="JSON output"><svg class="i"><use href="#i-braces"/></svg></button>
+                  <button type="button" data-format="table" title="Table" aria-label="Table output"><svg class="i"><use href="#i-table"/></svg></button>
+                  <button type="button" data-format="raw" class="raw-only" title="Raw" aria-label="Raw output"><svg class="i"><use href="#i-terminal"/></svg></button>
+                </div>
+                <button type="button" class="ghost-btn" id="filter-btn">
+                  <svg class="i"><use href="#i-filter"/></svg>Filters
+                  <span class="count" id="filter-count" hidden>0</span>
+                </button>
+                <span class="shortcut-hint"><kbd>⌘</kbd><kbd>↵</kbd></span>
+                <button type="button" class="run-btn" id="run-btn">
+                  <span class="run-orb"><svg class="i run-play"><use href="#i-play"/></svg><svg class="i run-stop"><use href="#i-stop"/></svg></span>
+                  <span class="run-label" id="run-label">Run</span>
+                  <span class="run-progress" aria-hidden="true"></span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <aside class="inspector" id="inspector" aria-label="Connection settings and history">
+        <div class="inspector-head">
+          <div class="tabs" id="inspector-tabs" role="tablist">
+            <button type="button" class="tab is-active" data-tab="connection" role="tab" aria-selected="true">Connection</button>
+            <button type="button" class="tab" data-tab="history" role="tab" aria-selected="false">History <span class="tab-badge" id="history-count">0</span></button>
+            <span class="tab-indicator" id="tab-indicator"></span>
+          </div>
+          <button type="button" class="icon-btn inspector-close" id="inspector-close" aria-label="Close settings panel"><svg class="i"><use href="#i-x"/></svg></button>
+        </div>
+
+        <div class="inspector-scroll">
+          <section class="inspector-panel" id="panel-connection">
+            <div class="conn-hero" id="conn-hero" data-state="disconnected">
+              <div class="hero-orbit" aria-hidden="true"><span class="hero-ring"></span><span class="hero-ring hero-ring-2"></span><span class="hero-core"></span></div>
+              <div class="hero-copy">
+                <span class="eyebrow">Active endpoint</span>
+                <strong id="hero-name">No connection</strong>
+                <small id="hero-host">Choose a connection</small>
+              </div>
+              <div class="hero-latency"><strong id="hero-latency">—</strong><span>ms</span></div>
+            </div>
+
+            <div class="field-grid">
+              <label class="field span-2"><span>Connection name</span><input id="conn-name" value="" autocomplete="off" spellcheck="false"></label>
+              <label class="field span-2"><span>Plugin</span>
+                <span class="select-wrap"><select id="conn-plugin"><option value="aerospike">Aerospike</option><option value="redis">Redis</option></select><svg class="i"><use href="#i-chevron"/></svg></span>
+              </label>
+              <label class="field"><span>Host</span><input id="conn-host" value="" autocomplete="off" spellcheck="false"></label>
+              <label class="field"><span>Port</span><input id="conn-port" value="" inputmode="numeric"></label>
+              <label class="field span-2"><span>Mode</span>
+                <span class="select-wrap"><select id="conn-mode"><option value="single">Single host</option><option value="cluster">Cluster seed hosts</option></select><svg class="i"><use href="#i-chevron"/></svg></span>
+              </label>
+              <div class="field span-2"><span>Environment</span>
+                <span class="field-static" id="conn-env-readout"><span id="conn-env-label">Production (read-only)</span><em>from config</em></span>
+              </div>
+            </div>
+
+            <details class="advanced" id="advanced-settings">
+              <summary><span>Plugin settings</span><svg class="i"><use href="#i-chevron"/></svg></summary>
+              <div class="advanced-body" id="advanced-body"></div>
+            </details>
+
+            <div class="inspector-actions">
+              <button type="button" class="btn ghost" id="disconnect-btn">Disconnect</button>
+              <button type="button" class="btn primary" id="connect-btn"><span class="btn-spinner" aria-hidden="true"></span><span id="connect-label">Connect</span></button>
+            </div>
+            <p class="conn-message" id="conn-message"><span class="dot ok"></span>Pooled client reachable · idle lease 09:41</p>
+
+            <div class="inspector-note">
+              <span class="note-icon"><svg class="i"><use href="#i-db"/></svg></span>
+              <p><strong>Server-side connections.</strong> Queries run from the Orby host, not your browser. Credentials never leave the server.</p>
+            </div>
+          </section>
+
+          <section class="inspector-panel" id="panel-history" hidden>
+            <div class="history-tools">
+              <label class="search-field"><svg class="i"><use href="#i-search"/></svg><input id="history-search" placeholder="Search history…" autocomplete="off" spellcheck="false"></label>
+              <div class="mini-seg history-filters" id="history-filters" role="group" aria-label="Filter history">
+                <button type="button" data-hfilter="all" class="is-active">All</button>
+                <button type="button" data-hfilter="aerospike">AS</button>
+                <button type="button" data-hfilter="redis">Redis</button>
+              </div>
+            </div>
+            <div class="history-list" id="history-list"></div>
+          </section>
+        </div>
+      </aside>
+    </div>
+
+    <div class="toasts" id="toasts" aria-live="polite"></div>
+  </div>
+
+  <div class="overlay" id="cmdk" hidden>
+    <div class="palette" role="dialog" aria-modal="true" aria-label="Command palette">
+      <div class="palette-search">
+        <svg class="i"><use href="#i-search"/></svg>
+        <input id="cmdk-input" placeholder="Search commands, connections, actions…" autocomplete="off" spellcheck="false" aria-label="Command search">
+        <kbd>esc</kbd>
+      </div>
+      <div class="palette-list" id="cmdk-list" role="listbox" aria-label="Commands"></div>
+      <div class="palette-empty" id="cmdk-empty" hidden>No matching command. Try “run”, “theme”, or a connection name.</div>
+      <div class="palette-foot">
+        <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
+        <span><kbd>↵</kbd> select</span>
+        <span class="palette-brand"><span class="live-dot"></span>Orby command deck</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="expand-modal" hidden>
+    <div class="expand-panel" role="dialog" aria-modal="true" aria-labelledby="expand-title">
+      <header class="expand-head">
+        <div><span class="eyebrow">Result inspector</span><h2 id="expand-title">Query output</h2></div>
+        <button type="button" class="icon-btn" id="expand-close" aria-label="Close result inspector"><svg class="i"><use href="#i-x"/></svg></button>
+      </header>
+      <div class="expand-body" id="expand-body"></div>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

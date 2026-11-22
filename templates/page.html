@@ -30,6 +30,10 @@
         <span id="top-active-connection">Connections</span>
       </button>
       <span class="top-context">Query console</span>
+      <a class="experimental-ui-link" href="/experimental/" title="Open the experimental Observatory UI" aria-label="Open experimental UI">
+        <span class="experimental-ui-dot" aria-hidden="true"></span>
+        <span>Experimental UI</span>
+      </a>
       <div class="topbar-status">
         <span id="read-only-status" class="read-only-status">[READ ONLY]</span>
         <span id="top-connection-status" data-state="disconnected"><span class="status-dot"></span> <span id="top-connection-text">disconnected</span></span>
@@ -126,5 +130,6 @@
     window.ORBY_PRESET_CONFIG = {{.PresetsJSON}};
   </script>
   <script type="module" src="/static/app.js"></script>
+  <script type="module" src="/static/classic-tour.js"></script>
 </body>
 </html>

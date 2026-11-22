@@ -953,7 +953,9 @@ function invalidateConnectionStatus(message = "Unsaved connection changes") {
 
 function setRunning(running) {
   queryInFlight = running;
-  cancelInFlight = false;
+  // Only a fresh run clears the cancel guard; clearing it on the way out would
+  // re-arm the submit button inside the same click that cancelled the query.
+  if (running) cancelInFlight = false;
   els.runQuery.disabled = false;
   els.runQuery.classList.toggle("is-running", running);
   els.runQuery.querySelector(".run-label").textContent = running ? "Cancel" : "Run";
@@ -976,6 +978,9 @@ function announceQueryStatus(message) {
 function cancelRunningQuery() {
   if (!queryInFlight || cancelInFlight) return;
   cancelInFlight = true;
+  // The button is a submit button: hold the guard through the double-click window
+  // so the second click cannot fall through to a brand-new query.
+  setTimeout(() => { cancelInFlight = false; }, 400);
   const elapsed = Date.now() - queryStartedAt;
   setRunning(false);
   els.queryForm.dispatchEvent(new CustomEvent("htmx:abort", { bubbles: true, cancelable: true, detail: { elt: els.queryForm } }));
@@ -1235,7 +1240,8 @@ els.queryForm.addEventListener("submit", (event) => {
 });
 
 els.runQuery.addEventListener("click", (event) => {
-  if (!queryInFlight || cancelInFlight) return;
+  if (cancelInFlight) { event.preventDefault(); return; }
+  if (!queryInFlight) return;
   event.preventDefault();
   cancelRunningQuery();
 });

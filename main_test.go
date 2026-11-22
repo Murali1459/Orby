@@ -891,6 +891,83 @@ func TestServerRoutesAndMethods(t *testing.T) {
 	}
 }
 
+func TestBootstrapExposesToolsAndPresetsWithoutIDECredentials(t *testing.T) {
+	server := mustServer(t)
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/bootstrap", nil))
+	body := response.Body.String()
+	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("bootstrap = %d %q", response.Code, response.Header().Get("Content-Type"))
+	}
+	for _, expected := range []string{`"tools":[`, `"name":"aerospike"`, `"profiles":[`, `"preset:aerospike-local"`} {
+		if !strings.Contains(body, expected) {
+			t.Fatalf("bootstrap is missing %q: %s", expected, body)
+		}
+	}
+	if strings.Contains(body, "passwordHash") || strings.Contains(body, "pythonIde") {
+		t.Fatalf("bootstrap leaked Python IDE credentials: %s", body)
+	}
+}
+
+func TestQueryReturnsJSONWhenRequested(t *testing.T) {
+	server := mustServer(t)
+	defer server.connections.Close()
+	plugin := &fakePlugin{}
+	server.plugins = map[string]pluginapi.Plugin{"fake": plugin}
+	values := url.Values{
+		"tool": {"fake"}, "host": {"database.internal"}, "port": {"3000"},
+		"connectionId": {"saved-a"}, "leaseId": {"browser-a:saved-a"},
+		"format": {"json"}, "namespace": {"test"},
+	}
+	connect := httptest.NewRequest(http.MethodPost, "/connect", strings.NewReader(values.Encode()))
+	connect.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	connectResponse := httptest.NewRecorder()
+	server.ServeHTTP(connectResponse, connect)
+	if connectResponse.Code != http.StatusOK {
+		t.Fatalf("connect = %d %s", connectResponse.Code, connectResponse.Body.String())
+	}
+
+	query := httptest.NewRequest(http.MethodPost, "/query", strings.NewReader(values.Encode()))
+	query.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	query.Header.Set("Accept", "application/json")
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, query)
+	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("query = %d %q %s", response.Code, response.Header().Get("Content-Type"), response.Body.String())
+	}
+	var payload queryJSONResponse
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Tool != "fake" || payload.Status != "success" || payload.Output.Kind != "json" || payload.Connection.ID != "saved-a" || payload.Connection.Environment != "prod" {
+		t.Fatalf("unexpected JSON query payload: %#v", payload)
+	}
+}
+
+func TestJSONOutputPreviewIsBounded(t *testing.T) {
+	rows := make([]map[string]any, jsonPreviewRows+25)
+	for index := range rows {
+		rows[index] = map[string]any{"i": index}
+	}
+	data := blockFor(toolMetadata{Name: "fake"}, queryRequest{}, queryResult{
+		Rows: rows, Format: "json", RowCount: len(rows), HasCount: true,
+	}, "success")
+	var output virtualOutput
+	if err := json.Unmarshal([]byte(data.OutputJSON), &output); err != nil {
+		t.Fatal(err)
+	}
+	preview, ok := output.Preview.([]any)
+	if !ok {
+		t.Fatalf("preview type = %T, want []any", output.Preview)
+	}
+	if len(preview) != jsonPreviewRows {
+		t.Fatalf("preview length = %d, want %d", len(preview), jsonPreviewRows)
+	}
+	if len(output.Text) == 0 {
+		t.Fatal("full JSON text was not preserved for copy")
+	}
+}
+
 func mustServer(t *testing.T) *server {
 	t.Helper()
 	server, err := newServer()
@@ -1489,5 +1566,79 @@ func TestConnectionKeyIncludesModeAndDBIndexForRedis(t *testing.T) {
 	}
 	if _, err := connectionKey("redis", queryRequest{Host: "bad", Port: "not-a-port"}); err == nil {
 		t.Fatal("invalid port must fail")
+	}
+}
+
+func TestClassicUILinksToExperimentalUI(t *testing.T) {
+	server := mustServer(t)
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("classic page status = %d", response.Code)
+	}
+	body := response.Body.String()
+	for _, expected := range []string{
+		`class="experimental-ui-link"`,
+		`href="/experimental/"`,
+		"Experimental UI",
+	} {
+		if !strings.Contains(body, expected) {
+			t.Fatalf("classic UI is missing experimental entry point %q", expected)
+		}
+	}
+
+	stylesheet, err := os.ReadFile("static/style.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(stylesheet)
+	for _, expected := range []string{".experimental-ui-link {", ".experimental-ui-dot {"} {
+		if !strings.Contains(css, expected) {
+			t.Fatalf("classic UI is missing experimental button styling %q", expected)
+		}
+	}
+}
+
+func TestExperimentalUIRedirectsToTrailingSlash(t *testing.T) {
+	server := mustServer(t)
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/experimental", nil))
+	if response.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("experimental redirect status = %d", response.Code)
+	}
+	if location := response.Header().Get("Location"); location != "/experimental/" {
+		t.Fatalf("experimental redirect location = %q", location)
+	}
+}
+
+func TestExperimentalUIServesPageAndAssets(t *testing.T) {
+	server := mustServer(t)
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/experimental/", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("experimental page status = %d", response.Code)
+	}
+	body := response.Body.String()
+	for _, expected := range []string{
+		"Orby — Experimental UI",
+		`class="ghost-btn classic-link"`,
+		`href="/"`,
+		"Experimental",
+	} {
+		if !strings.Contains(body, expected) {
+			t.Fatalf("experimental page is missing %q", expected)
+		}
+	}
+
+	response = httptest.NewRecorder()
+	server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/experimental/tokens.css", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("experimental stylesheet status = %d", response.Code)
+	}
+	if !strings.Contains(response.Body.String(), "--accent") {
+		t.Fatal("experimental stylesheet did not resolve")
+	}
+	if response.Header().Get("Cache-Control") != "no-cache" {
+		t.Fatalf("experimental asset cache-control = %q", response.Header().Get("Cache-Control"))
 	}
 }

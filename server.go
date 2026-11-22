@@ -67,6 +67,10 @@ func (server *server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 		server.pythonIDE(writer, request)
 	case request.URL.Path == "/":
 		server.index(writer, request)
+	case request.URL.Path == "/experimental" || strings.HasPrefix(request.URL.Path, "/experimental/"):
+		server.experimental(writer, request)
+	case request.URL.Path == "/bootstrap":
+		server.bootstrap(writer, request)
 	case request.URL.Path == "/query":
 		server.query(writer, request)
 	case request.URL.Path == "/plugin-options":
@@ -117,6 +121,37 @@ func (server *server) index(writer http.ResponseWriter, request *http.Request) {
 	}
 }
 
+func (server *server) experimental(writer http.ResponseWriter, request *http.Request) {
+	if !requireMethod(writer, request, http.MethodGet) {
+		return
+	}
+	if request.URL.Path == "/experimental" {
+		http.Redirect(writer, request, "/experimental/", http.StatusTemporaryRedirect)
+		return
+	}
+	if !strings.HasPrefix(request.URL.Path, "/experimental/") {
+		http.NotFound(writer, request)
+		return
+	}
+	if request.URL.Path == "/experimental/" {
+		request.URL.Path = "/static/experimental/"
+	} else {
+		request.URL.Path = "/static" + request.URL.Path
+	}
+	writer.Header().Set("Cache-Control", "no-cache")
+	server.staticHandler.ServeHTTP(writer, request)
+}
+
+func (server *server) bootstrap(writer http.ResponseWriter, request *http.Request) {
+	if !requireMethod(writer, request, http.MethodGet) {
+		return
+	}
+	writeJSON(writer, http.StatusOK, struct {
+		Tools   []toolMetadata `json:"tools"`
+		Presets presetConfig   `json:"presets"`
+	}{Tools: server.toolList(), Presets: server.presets})
+}
+
 func (server *server) toolList() []toolMetadata {
 	names := make([]string, 0, len(server.plugins))
 	for name := range server.plugins {
@@ -146,23 +181,24 @@ func (server *server) query(writer http.ResponseWriter, request *http.Request) {
 		http.Error(writer, err.Error(), http.StatusBadRequest)
 		return
 	}
+	jsonOutput := wantsJSON(request)
 	toolName := request.Form.Get("tool")
 	tool, known := server.metadataFor(toolName)
 	query := requestFromValues(request.Form)
 	query.Environment = server.resolveEnvironment(query)
 	if !known {
-		server.writeQueryError(writer, tool, query, fmt.Sprintf("unknown plugin %q", toolName))
+		server.writeQueryError(writer, tool, query, fmt.Sprintf("unknown plugin %q", toolName), jsonOutput)
 		return
 	}
 	plugin := server.plugins[toolName]
 	key, err := connectionKey(toolName, query)
 	if err != nil {
-		server.writeQueryError(writer, tool, query, err.Error())
+		server.writeQueryError(writer, tool, query, err.Error(), jsonOutput)
 		return
 	}
 	connection, release, err := server.acquireConnection(key, query, plugin)
 	if err != nil {
-		server.writeQueryError(writer, tool, query, err.Error())
+		server.writeQueryError(writer, tool, query, err.Error(), jsonOutput)
 		return
 	}
 	defer release()
@@ -174,13 +210,13 @@ func (server *server) query(writer http.ResponseWriter, request *http.Request) {
 	result, err := connection.Run(query)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
-			server.writeCancelled(writer, tool, query, "Query cancelled")
+			server.writeCancelled(writer, tool, query, "Query cancelled", jsonOutput)
 			return
 		}
-		server.writeQueryError(writer, tool, query, err.Error())
+		server.writeQueryError(writer, tool, query, err.Error(), jsonOutput)
 		return
 	}
-	server.writeQueryResult(writer, tool, query, result, "success")
+	server.writeQueryResponse(writer, tool, query, result, "success", jsonOutput)
 }
 
 // resolveEnvironment is the sole authority on whether writes are allowed: for
@@ -199,17 +235,17 @@ func (server *server) resolveEnvironment(query queryRequest) string {
 	return normalizeEnvironment(query.Environment)
 }
 
-func (server *server) writeCancelled(writer http.ResponseWriter, tool toolMetadata, request queryRequest, message string) {
-	server.writeQueryResult(writer, tool, request, queryResult{
+func (server *server) writeCancelled(writer http.ResponseWriter, tool toolMetadata, request queryRequest, message string, jsonOutput bool) {
+	server.writeQueryResponse(writer, tool, request, queryResult{
 		Tool: tool.Name, Query: request.Query, Format: request.Format, Profile: request.ConnectionName, Error: message,
-	}, "cancelled")
+	}, "cancelled", jsonOutput)
 }
 
-func (server *server) writeQueryError(writer http.ResponseWriter, tool toolMetadata, request queryRequest, message string) {
+func (server *server) writeQueryError(writer http.ResponseWriter, tool toolMetadata, request queryRequest, message string, jsonOutput bool) {
 	if request.Format == "" {
 		request.Format = tool.DefaultFormat
 	}
-	server.writeQueryResult(writer, tool, request, queryResult{Tool: tool.Name, Query: request.Query, Format: request.Format, Profile: request.ConnectionName, Error: message}, "error")
+	server.writeQueryResponse(writer, tool, request, queryResult{Tool: tool.Name, Query: request.Query, Format: request.Format, Profile: request.ConnectionName, Error: message}, "error", jsonOutput)
 }
 
 func (server *server) Close() { server.connections.Close() }
