@@ -54,11 +54,13 @@ type pythonConnectionView struct {
 type pythonPageData struct {
 	Connections         []pythonConnectionView
 	LogoutPath          string
+	RunnerPath          string
 	PortableConnections string
 }
 
 type pythonRunRequest struct {
-	Script string `json:"script"`
+	Script string         `json:"script"`
+	Args   map[string]any `json:"args,omitempty"`
 }
 
 type pythonRunResponse struct {
@@ -89,8 +91,8 @@ var pythonPageTemplate = template.Must(template.New("python-ide").Parse(`<!docty
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Orby Python Workspace</title><link rel="icon" href="/static/icons/orby.svg" type="image/svg+xml"><style>
 :root{color-scheme:dark;font:14px ui-monospace,SFMono-Regular,Menlo,monospace;background:#090d13;color:#dce5f0}*{box-sizing:border-box}body{margin:0;height:100vh;display:grid;grid-template-rows:auto 1fr auto;background:radial-gradient(circle at top,#152033,#090d13 55%)}header{display:flex;align-items:center;gap:14px;padding:13px 18px;border-bottom:1px solid #263244;background:#0d131d}header strong{font-size:16px;color:#fff}header span{color:#8290a4;font-size:12px}.workspace{display:grid;grid-template-columns:230px minmax(360px,1fr) minmax(320px,.8fr);min-height:0}.pane{display:flex;flex-direction:column;min-width:0;min-height:0}.pane+ .pane{border-left:1px solid #263244}.pane-label{padding:9px 12px;color:#91a0b5;border-bottom:1px solid #263244;background:#0c121b}.pane-label small{float:right;color:#66758a}.preset-pane{display:flex;flex-direction:column;min-width:0;min-height:0;border-right:1px solid #263244;background:#0b111a}.preset-search{padding:9px;border-bottom:1px solid #202b3b}.preset-search input{width:100%;border:1px solid #2b3a50;border-radius:5px;padding:7px 9px;background:#0f1722;color:#dce5f0;font:inherit;outline:none}.preset-search input:focus{border-color:#5b86df;box-shadow:0 0 0 2px #315b9c55}.preset-list{overflow:auto;padding:7px;display:flex;flex-direction:column;gap:5px}.preset-empty{padding:18px 8px;color:#66758a;text-align:center}.preset-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;width:100%;border:1px solid transparent;border-radius:6px;padding:8px;background:#101925;color:#dce5f0;text-align:left;cursor:grab}.preset-item:hover,.preset-item:focus-visible{border-color:#3b5d91;background:#142135;outline:none}.preset-item.is-dragging{opacity:.5}.preset-badge{min-width:30px;border-radius:4px;padding:3px 5px;background:#21324a;color:#9cc0ff;font-size:10px;text-align:center;text-transform:uppercase}.preset-copy{min-width:0}.preset-copy strong,.preset-copy small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.preset-copy strong{font-size:12px}.preset-copy small{margin-top:3px;color:#718097;font-size:10px}.preset-handle{color:#56667d;letter-spacing:-2px}.editor{position:relative;flex:1;min-height:0;background:#090d13}.editor.is-drag-over{box-shadow:inset 0 0 0 2px #5b86df}.editor textarea,.editor-highlight,#output{margin:0;width:100%;border:0;outline:0;padding:18px;font:14px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;tab-size:4}.editor textarea,.editor-highlight{position:absolute;inset:0;height:100%;resize:none;overflow:auto;white-space:pre;word-wrap:normal}.editor-highlight{pointer-events:none;color:#dce5f0;background:#090d13;scrollbar-width:none}.editor-highlight::-webkit-scrollbar{display:none}.editor textarea{z-index:1;background:transparent;color:transparent;-webkit-text-fill-color:transparent;caret-color:#fff}.editor textarea::selection{background:#315b9c99}.tok-comment{color:#637083;font-style:italic}.tok-string{color:#a7d88d}.tok-keyword{color:#c792ea;font-weight:600}.tok-builtin{color:#82aaff}.tok-number{color:#f6c177}.tok-decorator{color:#f0a36b}#output{flex:1;overflow:auto;white-space:pre-wrap;background:#090d13;color:#b9f6ca}footer{display:flex;align-items:center;gap:12px;padding:11px 16px;border-top:1px solid #263244;background:#0d131d}button{border:1px solid #4676d7;border-radius:6px;padding:8px 18px;background:#2459c4;color:#fff;font:inherit;cursor:pointer}button:disabled{opacity:.55;cursor:wait}footer span{color:#8290a4;font-size:12px}code{color:#8cb4ff}@media(max-width:900px){.workspace{grid-template-columns:1fr;grid-template-rows:auto minmax(260px,1fr) minmax(220px,1fr)}.preset-pane{max-height:180px;border-right:0;border-bottom:1px solid #263244}.preset-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}.pane+ .pane{border-left:0;border-top:1px solid #263244}}@media(forced-colors:active){.editor-highlight{display:none}.editor textarea{color:CanvasText;-webkit-text-fill-color:CanvasText}}
-</style><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/python_ide.css"></head><body><header class="python-topbar"><a class="operator-brand" href="/" aria-label="Back to Orby workbench"><span class="brand-mark" aria-hidden="true"><img src="/static/icons/orby.svg" alt=""></span><span class="brand-copy"><strong>Orby</strong><small>query me maybe</small></span></a><span class="python-context">Python workspace</span><div class="python-runtime"><span class="auth-badge">Authenticated</span><span id="run-state" data-state="idle"><span class="status-dot"></span><span id="run-state-text">Ready</span></span><form method="post" action="{{.LogoutPath}}"><button class="python-logout" type="submit">Logout</button></form></div></header>
-<main class="workspace"><aside class="preset-pane" aria-label="Preset clients"><div class="pane-label">Preset clients <small>{{len .Connections}}</small></div><label class="preset-search"><input id="preset-filter" type="search" placeholder="Filter presets…" autocomplete="off" aria-label="Filter presets"></label><div id="preset-list" class="preset-list">{{range .Connections}}<button type="button" class="preset-item" draggable="true" data-preset-id="{{.ID}}" data-preset-name="{{.Name}}" title="Drag into the script or click to insert"><span class="tool-badge {{.ColorClass}}">{{.Badge}}</span><span class="preset-copy"><strong>{{.Name}}</strong><small>{{.Profile}} · {{.Environment}}</small></span><span class="preset-handle" aria-hidden="true">⋮⋮</span></button>{{else}}<p class="preset-empty">No preset connections configured.</p>{{end}}</div></aside><section class="pane"><div class="pane-label"><span>script.py</span><small>Python 3</small></div><div class="editor"><pre id="highlight" class="editor-highlight" aria-hidden="true"></pre><textarea id="source" spellcheck="false" autocomplete="off" autocapitalize="off">from orby import client, connections
+</style><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/experimental/tokens.css?v=2"><link rel="stylesheet" href="/static/python_ide.css?v=2"></head><body><header class="python-topbar"><a class="operator-brand" href="/" aria-label="Back to Orby workbench"><span class="brand-mark" aria-hidden="true"><img src="/static/icons/orby.svg" alt=""></span><span class="brand-copy"><strong>Orby</strong><small>query me maybe</small></span></a><span class="python-context">Python workspace</span><div class="python-runtime"><span class="auth-badge">Authenticated</span><span id="run-state" data-state="idle"><span class="status-dot"></span><span id="run-state-text">Ready</span></span><button id="theme-toggle" class="python-theme" type="button" aria-label="Switch theme"><span class="theme-moon">☾</span><span class="theme-sun">☀</span></button><a class="python-logout" href="{{.RunnerPath}}">Runner</a><form method="post" action="{{.LogoutPath}}"><button class="python-logout" type="submit">Logout</button></form></div></header>
+<main class="workspace"><aside class="preset-pane" aria-label="Presets and scripts"><div class="pane-section"><div class="pane-label">Preset clients <small>{{len .Connections}}</small></div><label class="preset-search"><input id="preset-filter" type="search" placeholder="Filter presets…" autocomplete="off" aria-label="Filter presets"></label><div id="preset-list" class="preset-list">{{range .Connections}}<button type="button" class="preset-item" draggable="true" data-preset-id="{{.ID}}" data-preset-name="{{.Name}}" title="Drag into the script or click to insert"><span class="tool-badge {{.ColorClass}}">{{.Badge}}</span><span class="preset-copy"><strong>{{.Name}}</strong><small>{{.Profile}} · {{.Environment}}</small></span><span class="preset-handle" aria-hidden="true">⋮⋮</span></button>{{else}}<p class="preset-empty">No preset connections configured.</p>{{end}}</div></div><div class="pane-section"><div class="pane-label">Saved scripts <small id="script-count">0</small></div><label class="preset-search"><input id="script-filter" type="search" placeholder="Filter scripts…" autocomplete="off" aria-label="Filter scripts"></label><div id="script-list" class="preset-list"></div></div></aside><section class="pane"><div class="pane-label"><span>script.py</span><small>Python 3</small></div><div class="editor"><div id="cm-host"></div><textarea id="source" hidden spellcheck="false" autocomplete="off" autocapitalize="off">from orby import client, connections
 
 print(connections())
 
@@ -102,12 +104,12 @@ print(connections())
 # aerospike = client("preset:aerospike-local")
 # print(aerospike.run(namespace="test", set="demo", primaryKey="key-1"))
 </textarea></div></section><section class="pane output-pane"><div class="pane-label"><span>Live output</span><small>SSE</small></div><pre id="output" data-state="idle">Ready.</pre></section></main>
-<footer class="python-footer"><span>Drag a preset into the editor or click it to insert a client.</span><textarea id="portable-connections" hidden readonly>{{.PortableConnections}}</textarea><button id="copy-portable" class="python-copy" type="button">Copy portable</button><span class="run-shortcut"><kbd>⌘</kbd><kbd>Enter</kbd></span><button id="run" type="button">Run script</button></footer>
-<script type="module" src="/static/python_ide.js"></script></body></html>`))
+<footer class="python-footer"><span>Drag a preset into the editor or click it to insert a client.</span><textarea id="portable-connections" hidden readonly>{{.PortableConnections}}</textarea><button id="save-script" class="python-copy" type="button">Save</button><button id="delete-script" class="python-copy" type="button">Delete</button><button id="copy-portable" class="python-copy" type="button">Copy portable</button><span class="run-shortcut"><kbd>⌘</kbd><kbd>Enter</kbd></span><button id="run" type="button">Run script</button></footer>
+<script src="/static/vendor/orby-editor.js?v=2"></script><script type="module" src="/static/python_ide.js?v=2"></script></body></html>`))
 
 var pythonLoginTemplate = template.Must(template.New("python-login").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign in · Orby Python Workspace</title><link rel="icon" href="/static/icons/orby.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/python_ide.css"></head>
+<title>Sign in · Orby Python Workspace</title><link rel="icon" href="/static/icons/orby.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/experimental/tokens.css?v=2"><link rel="stylesheet" href="/static/python_ide.css?v=2"></head>
 <body class="python-login-body python-login-static-art"><main class="python-login-card"><a class="operator-brand" href="/" aria-label="Back to Orby workbench"><span class="brand-mark" aria-hidden="true"><img src="/static/icons/orby.svg" alt=""></span><span class="brand-copy"><strong>Orby</strong><small>query me maybe</small></span></a><div><p class="python-login-eyebrow">Python workspace</p><h1>Sign in</h1><p>Use your configured workspace credentials.</p></div>{{if .Error}}<p class="python-login-error" role="alert">{{.Error}}</p>{{end}}<form method="post" action="{{.LoginPath}}"><label>Username<input name="username" autocomplete="username" required autofocus></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button type="submit">Sign in</button></form></main></body></html>`))
 
 type pythonLoginData struct {
@@ -126,6 +128,18 @@ func (server *server) pythonIDE(writer http.ResponseWriter, request *http.Reques
 		server.pythonLogin(writer, request)
 		return
 	}
+	rel := strings.TrimPrefix(request.URL.Path, basePath)
+	switch {
+	case rel == "/scripts" || strings.HasPrefix(rel, "/scripts/"):
+		server.pythonScripts(writer, request, rel)
+		return
+	case rel == "/args" && request.Method == http.MethodPost:
+		server.pythonArgs(writer, request)
+		return
+	case rel == "/run" && request.Method == http.MethodGet:
+		server.pythonRunnerPage(writer, request)
+		return
+	}
 	if !server.pythonAuthenticated(request) {
 		if request.Method == http.MethodGet {
 			server.renderPythonLogin(writer, http.StatusOK, "")
@@ -137,7 +151,7 @@ func (server *server) pythonIDE(writer http.ResponseWriter, request *http.Reques
 	switch request.Method {
 	case http.MethodGet:
 		writer.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if err := pythonPageTemplate.Execute(writer, pythonPageData{Connections: server.pythonConnectionViews(), LogoutPath: basePath + "/logout", PortableConnections: server.pythonPortableConnections()}); err != nil {
+		if err := pythonPageTemplate.Execute(writer, pythonPageData{Connections: server.pythonConnectionViews(), LogoutPath: basePath + "/logout", RunnerPath: basePath + "/run", PortableConnections: server.pythonPortableConnections()}); err != nil {
 			http.Error(writer, "unable to render Python workspace", http.StatusInternalServerError)
 		}
 	case http.MethodPost:
@@ -201,7 +215,7 @@ func (server *server) setPythonCookie(writer http.ResponseWriter, request *http.
 
 func setPythonSecurityHeaders(writer http.ResponseWriter) {
 	writer.Header().Set("Cache-Control", "no-store")
-	writer.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+	writer.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 	writer.Header().Set("Referrer-Policy", "no-referrer")
 	writer.Header().Set("X-Content-Type-Options", "nosniff")
 	writer.Header().Set("X-Frame-Options", "DENY")
@@ -333,18 +347,18 @@ func (server *server) runPythonRequest(writer http.ResponseWriter, request *http
 		return
 	}
 	if strings.Contains(request.Header.Get("Accept"), "text/event-stream") {
-		server.streamPythonResult(writer, request, input.Script)
+		server.streamPythonResult(writer, request, input.Script, input.Args)
 		return
 	}
-	result, status := server.executePython(request.Context(), input.Script)
+	result, status := server.executePython(request.Context(), input.Script, input.Args)
 	writeJSON(writer, status, result)
 }
 
-func (server *server) executePython(parent context.Context, source string) (pythonRunResponse, int) {
-	return server.executePythonWithOutput(parent, source, nil)
+func (server *server) executePython(parent context.Context, source string, args map[string]any) (pythonRunResponse, int) {
+	return server.executePythonWithOutput(parent, source, args, nil)
 }
 
-func (server *server) streamPythonResult(writer http.ResponseWriter, request *http.Request, source string) {
+func (server *server) streamPythonResult(writer http.ResponseWriter, request *http.Request, source string, args map[string]any) {
 	flusher, ok := writer.(http.Flusher)
 	if !ok {
 		writeJSON(writer, http.StatusInternalServerError, pythonRunResponse{Error: "streaming is unavailable"})
@@ -354,7 +368,7 @@ func (server *server) streamPythonResult(writer http.ResponseWriter, request *ht
 	writer.Header().Set("X-Accel-Buffering", "no")
 	writer.WriteHeader(http.StatusOK)
 	writePythonSSE(writer, flusher, "start", map[string]any{})
-	result, status := server.executePythonWithOutput(request.Context(), source, func(chunk string) {
+	result, status := server.executePythonWithOutput(request.Context(), source, args, func(chunk string) {
 		writePythonSSE(writer, flusher, "output", map[string]string{"chunkBase64": base64.StdEncoding.EncodeToString([]byte(chunk))})
 	})
 	if result.Error != "" {
@@ -375,7 +389,7 @@ func writePythonSSE(writer io.Writer, flusher http.Flusher, event string, value 
 	flusher.Flush()
 }
 
-func (server *server) executePythonWithOutput(parent context.Context, source string, onOutput func(string)) (pythonRunResponse, int) {
+func (server *server) executePythonWithOutput(parent context.Context, source string, args map[string]any, onOutput func(string)) (pythonRunResponse, int) {
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		return pythonRunResponse{Error: "python3 is not installed on the Orby server"}, http.StatusServiceUnavailable
@@ -386,7 +400,11 @@ func (server *server) executePythonWithOutput(parent context.Context, source str
 	}
 	defer os.RemoveAll(temporary)
 	scriptPath := temporary + "/runner.py"
-	wrapper := pythonPrelude(server.pythonConnectionViews()) + `
+	if args == nil {
+		args = map[string]any{}
+	}
+	argsJSON, _ := json.Marshal(args)
+	wrapper := pythonPrelude(server.pythonConnectionViews()) + "\nargs = _json.loads(" + strconv.Quote(string(argsJSON)) + ")\n" + `
 try:
     exec(compile(` + strconv.Quote(source) + `, "<orby-workspace>", "exec"), globals(), globals())
 except Exception as _script_error:

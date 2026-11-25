@@ -34,7 +34,6 @@ type virtualOutput struct {
 	Browse  *pluginapi.BrowseView `json:"browse,omitempty"`
 }
 
-const jsonPreviewRows = 500
 
 type queryConnectionJSON struct {
 	ID          string            `json:"id"`
@@ -155,28 +154,12 @@ func blockFor(tool toolMetadata, request queryRequest, result queryResult, statu
 			encoded = []byte(err.Error())
 		}
 		payload.Text = string(encoded)
-		payload.Preview = previewValue(value, jsonPreviewRows)
+		payload.Preview = value
 	}
 	outputJSON, _ := json.Marshal(payload)
 	return blockData{ToolName: tool.Name, ToolClass: tool.ColorClass, ToolBadge: tool.Badge, Query: result.Query, Profile: pluginapi.ProfileName(result.Profile), Format: format, FormatLabel: strings.ToUpper(format), StatusLabel: statusLabel, ResultStatus: resultStatus, Timestamp: time.Now().Format("15:04:05"), StateJSON: string(encodedState), ConnectionID: request.ConnectionID, LeaseID: request.LeaseID, ConnectionName: request.ConnectionName, Host: request.Host, Port: request.Port, Mode: request.Mode, Environment: normalizeEnvironment(request.Environment), FieldsJSON: string(fields), VirtualKind: payload.Kind, CountLabel: resultCountLabel(result, isError), DurationMS: result.DurationMS, IsError: isError, OutputJSON: template.JS(outputJSON)}
 }
 
-func previewValue(value any, limit int) any {
-	switch rows := value.(type) {
-	case []map[string]any:
-		if len(rows) > limit {
-			return rows[:limit]
-		}
-		return rows
-	case []any:
-		if len(rows) > limit {
-			return rows[:limit]
-		}
-		return rows
-	default:
-		return value
-	}
-}
 
 func resultCountLabel(result queryResult, isError bool) string {
 	if isError || !result.HasCount {

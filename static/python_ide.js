@@ -1,7 +1,6 @@
 import { buildPortableScript } from "./python_portable_utils.mjs";
 
 const source = document.getElementById("source");
-const highlight = document.getElementById("highlight");
 const output = document.getElementById("output");
 const run = document.getElementById("run");
 const copyPortable = document.getElementById("copy-portable");
@@ -12,42 +11,24 @@ const editor = source.closest(".editor");
 const presetFilter = document.getElementById("preset-filter");
 const presetList = document.getElementById("preset-list");
 
+const THEME_KEY = "orby_mock_theme";
+const savedTheme = localStorage.getItem(THEME_KEY);
+if (savedTheme === "void" || savedTheme === "dawn") document.documentElement.dataset.theme = savedTheme;
+document.getElementById("theme-toggle")?.addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "dawn" ? "void" : "dawn";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem(THEME_KEY, next); } catch {}
+});
+
+const py = window.OrbyEditor.createPython({
+  parent: document.getElementById("cm-host"),
+  value: source.value,
+  onRun: () => execute(),
+  onChange: (value) => { source.value = value; },
+});
+
 const keywords = new Set("and as assert async await break class continue def del elif else except False finally for from global if import in is lambda None nonlocal not or pass raise return True try while with yield match case".split(" "));
 const builtins = new Set("abs all any bool bytes callable chr dict dir enumerate filter float format frozenset getattr hasattr hash help hex id input int isinstance issubclass iter len list map max memoryview min next object oct open ord pow print property range repr reversed round set setattr slice sorted str sum super tuple type vars zip __import__".split(" "));
-
-function escapeCode(value) {
-  return value.replace(/[&<>]/g, (char) => char === "&" ? "&amp;" : char === "<" ? "&lt;" : "&gt;");
-}
-
-function tokenClass(token) {
-  if (token[0] === "#") return "tok-comment";
-  if (token[0] === "'" || token[0] === '"') return "tok-string";
-  if (token[0] === "@") return "tok-decorator";
-  if (/^\d/.test(token)) return "tok-number";
-  if (keywords.has(token)) return "tok-keyword";
-  if (builtins.has(token)) return "tok-builtin";
-  return "";
-}
-
-function highlightPython(value) {
-  const pattern = /(#[^\n]*|'''[\s\S]*?(?:'''|$)|"""[\s\S]*?(?:"""|$)|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|@[A-Za-z_]\w*|\b(?:and|as|assert|async|await|break|class|continue|def|del|elif|else|except|False|finally|for|from|global|if|import|in|is|lambda|None|nonlocal|not|or|pass|raise|return|True|try|while|with|yield|match|case|abs|all|any|bool|bytes|callable|chr|dict|dir|enumerate|filter|float|format|frozenset|getattr|hasattr|hash|help|hex|id|input|int|isinstance|issubclass|iter|len|list|map|max|memoryview|min|next|object|oct|open|ord|pow|print|property|range|repr|reversed|round|set|setattr|slice|sorted|str|sum|super|tuple|type|vars|zip|__import__)\b|\b\d+(?:\.\d+)?\b)/g;
-  let html = "";
-  let last = 0;
-  let match;
-  while ((match = pattern.exec(value)) !== null) {
-    html += escapeCode(value.slice(last, match.index));
-    html += `<span class="${tokenClass(match[0])}">${escapeCode(match[0])}</span>`;
-    last = pattern.lastIndex;
-  }
-  html += escapeCode(value.slice(last));
-  return html + (value.endsWith("\n") ? " " : "");
-}
-
-function syncHighlight() {
-  highlight.innerHTML = highlightPython(source.value);
-  highlight.scrollTop = source.scrollTop;
-  highlight.scrollLeft = source.scrollLeft;
-}
 
 function presetVariable(name) {
   let variable = String(name || "preset").toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
@@ -58,14 +39,9 @@ function presetVariable(name) {
 function insertPreset(item) {
   if (!item) return;
   const assignment = `${presetVariable(item.dataset.presetName)} = client(${JSON.stringify(item.dataset.presetId)})`;
-  const start = source.selectionStart;
-  const end = source.selectionEnd;
-  const before = source.value.slice(0, start);
-  const after = source.value.slice(end);
-  const insertion = `${before && !before.endsWith("\n") ? "\n" : ""}${assignment}${after && !after.startsWith("\n") ? "\n" : ""}`;
-  source.setRangeText(insertion, start, end, "end");
-  source.focus();
-  source.dispatchEvent(new Event("input"));
+  const current = py.getValue();
+  const insertion = `${current && !current.endsWith("\n") ? "\n" : ""}${assignment}\n`;
+  py.insert(insertion);
 }
 
 function presetItemByID(id) {
@@ -216,20 +192,60 @@ editor.addEventListener("drop", (event) => {
   editor.classList.remove("is-drag-over");
   insertPreset(presetItemByID(event.dataTransfer.getData("application/x-orby-preset")));
 });
-source.addEventListener("input", syncHighlight);
-source.addEventListener("scroll", syncHighlight);
-source.addEventListener("keydown", (event) => {
-  if (event.key === "Tab") {
-    event.preventDefault();
-    const start = source.selectionStart;
-    const end = source.selectionEnd;
-    source.setRangeText("    ", start, end, "end");
-    source.dispatchEvent(new Event("input"));
+
+const scriptList = document.getElementById("script-list");
+const scriptFilter = document.getElementById("script-filter");
+const scriptCount = document.getElementById("script-count");
+const saveScriptBtn = document.getElementById("save-script");
+const deleteScriptBtn = document.getElementById("delete-script");
+const SCRIPTS_BASE = location.pathname;
+let scripts = [];
+let selectedScript = "";
+
+async function refreshScripts(selected) {
+  const response = await fetch(`${SCRIPTS_BASE}/scripts`);
+  const data = await response.json();
+  scripts = data.scripts || [];
+  if (selected) selectedScript = selected;
+  renderScripts();
+}
+function renderScripts() {
+  const query = (scriptFilter.value || "").trim().toLowerCase();
+  const list = scripts.filter((s) => !query || s.name.toLowerCase().includes(query));
+  scriptCount.textContent = String(scripts.length);
+  scriptList.innerHTML = list.map((s) => `<button type="button" class="preset-item script-item${s.id === selectedScript ? " is-active" : ""}" data-script-id="${s.id}"><span class="preset-copy"><strong class="script-name">${s.name}</strong><small class="script-meta">${new Date(s.updated).toLocaleDateString()}</small></span><span class="script-delete" data-delete-id="${s.id}" title="Delete script">×</span></button>`).join("") || `<p class="preset-empty">No saved scripts.</p>`;
+}
+scriptFilter?.addEventListener("input", renderScripts);
+scriptList?.addEventListener("click", async (event) => {
+  const del = event.target.closest("[data-delete-id]");
+  if (del) {
+    await fetch(`${SCRIPTS_BASE}/scripts/${del.dataset.deleteId}`, { method: "DELETE" });
+    if (selectedScript === del.dataset.deleteId) selectedScript = "";
+    await refreshScripts();
     return;
   }
-  if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-    event.preventDefault();
-    execute();
-  }
+  const item = event.target.closest("[data-script-id]");
+  if (!item) return;
+  selectedScript = item.dataset.scriptId;
+  const response = await fetch(`${SCRIPTS_BASE}/scripts/${selectedScript}`);
+  const data = await response.json();
+  if (data.source) { py.setValue(data.source); source.value = data.source; }
+  renderScripts();
 });
-syncHighlight();
+saveScriptBtn?.addEventListener("click", async () => {
+  const name = prompt("Save script as:", selectedScript || "my-script");
+  if (!name) return;
+  const response = await fetch(`${SCRIPTS_BASE}/scripts`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, source: py.getValue() }),
+  });
+  const data = await response.json();
+  if (data.id) await refreshScripts(data.id);
+});
+deleteScriptBtn?.addEventListener("click", async () => {
+  if (!selectedScript) return;
+  await fetch(`${SCRIPTS_BASE}/scripts/${selectedScript}`, { method: "DELETE" });
+  selectedScript = "";
+  await refreshScripts();
+});
+refreshScripts();

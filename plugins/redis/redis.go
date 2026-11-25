@@ -74,7 +74,7 @@ func runRedisWithClient(request queryRequest, client redisClient) (queryResult, 
 		ctx = context.Background()
 	}
 	started := time.Now()
-	tokens, err := validateRedis(request.Query, writesAllowed(request))
+	script, err := splitScript(request.Query, writesAllowed(request))
 	if err != nil {
 		return queryResult{}, err
 	}
@@ -85,6 +85,10 @@ func runRedisWithClient(request queryRequest, client redisClient) (queryResult, 
 	if format != "json" && format != "table" && format != "raw" && format != "browse" {
 		return queryResult{}, fmt.Errorf("unsupported Redis format %q", format)
 	}
+	if len(script) > 1 {
+		return runRedisScript(ctx, client, request, script, started)
+	}
+	tokens := script[0]
 	if strings.EqualFold(tokens[0], "BROWSE") {
 		return runBrowse(ctx, client, request)
 	}
@@ -104,4 +108,44 @@ func runRedisWithClient(request queryRequest, client redisClient) (queryResult, 
 		result.Raw, result.IsRaw = redisRaw(value), true
 	}
 	return result, nil
+}
+
+// runRedisScript executes each line of a multi-line script in order and renders
+// one native reply per command, prefixed by the command itself. A failing line
+// records an (error) reply and the script continues, like redis-cli stdin.
+func runRedisScript(ctx context.Context, client redisClient, request queryRequest, script [][]string, started time.Time) (queryResult, error) {
+	var out strings.Builder
+	succeeded := true
+	for index, tokens := range script {
+		if index > 0 {
+			out.WriteString("\n")
+		}
+		out.WriteString("> " + strings.Join(tokens, " ") + "\n")
+		if strings.EqualFold(tokens[0], "BROWSE") {
+			line := request
+			line.Query = strings.Join(tokens, " ")
+			browsed, err := runBrowse(ctx, client, line)
+			if err != nil {
+				out.WriteString("(error) " + err.Error() + "\n")
+				succeeded = false
+				continue
+			}
+			out.WriteString(fmt.Sprintf("(browse) %d groups\n", len(browsed.Rows)))
+			continue
+		}
+		value, err := client.Execute(ctx, tokens)
+		if err != nil {
+			out.WriteString("(error) " + err.Error() + "\n")
+			succeeded = false
+			continue
+		}
+		out.WriteString(redisRaw(value) + "\n")
+	}
+	return queryResult{
+		Tool: "redis", Query: request.Query, Format: "raw",
+		Profile: plugins.ProfileName(request.ConnectionName), DurationMS: time.Since(started).Milliseconds(),
+		State: map[string]string{"query": request.Query}, Succeeded: succeeded,
+		CountUnit: "command", RowCount: len(script), HasCount: true,
+		Raw: out.String(), IsRaw: true,
+	}, nil
 }

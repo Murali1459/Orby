@@ -16,8 +16,6 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
   const THEME_KEY = "orby_mock_theme";
   const CONNECTION_KEY = "orby_connections_v1";
   const SESSION_KEY = "orby_browser_session_v1";
-  const JSON_PREVIEW = 40;
-  const JSON_EXPAND = 500;
   const RAW_PREVIEW_CHARS = 20000;
   const RAW_EXPAND_CHARS = 200000;
   let tools = [];
@@ -102,12 +100,11 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
         return `<button type="button" class="conn-card${isActive ? " is-active" : ""}${connected ? " is-connected" : ""}${hidden ? " is-hidden" : ""}" data-conn-id="${esc(conn.id)}" data-tool="${esc(conn.tool)}" data-host="${esc(conn.host || "")}" data-port="${esc(conn.port || "")}" data-mode="${esc(conn.mode || "single")}" data-env="${esc(env)}">
           <span class="conn-orb ${orb}"><span class="orb-letter">${esc(letter)}</span><span class="orb-halo"></span><span class="orb-orbit"></span><span class="orb-ping"></span></span>
           <span class="conn-copy"><strong>${esc(conn.name || "New connection")}</strong><small>${esc(endpoint)}</small></span>
-          <span class="conn-tail"><span class="latency-bars"><i></i><i></i><i></i><i></i><i></i></span><span class="env-tag env-${env}">${env}</span></span>
+          <span class="conn-tail"><span class="env-tag env-${env}">${env === "stage" ? "stage" : "prod"}</span></span>
         </button>`;
       }).join("");
       return `<section class="conn-group" data-group="${esc(group.profile)}"><header class="conn-group-head"><span>${esc(group.label)}</span><span class="group-count">${group.connections.length}</span></header>${cards}</section>`;
     }).join("");
-    latencyHistory.forEach((_, id) => paintLatency(id));
   }
 
   function renderTools() {
@@ -710,17 +707,47 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     }
     return out + esc(text.slice(last));
   }
-  function jsonBody(rows, full = false, total = rows.length) {
-    const limit = full ? JSON_EXPAND : JSON_PREVIEW;
-    const shown = rows.slice(0, limit);
-    const lines = JSON.stringify(shown, null, 2).split("\n");
-    const note =
-      shown.length < total
-        ? `<div class="preview-note">Showing ${compact(shown.length)} of ${compact(total)} rows${full ? "" : " · Expand to inspect more"}</div>`
-        : "";
-    return `<pre class="json">${lines
-      .map((line, i) => `<span class="json-line"><span class="json-gutter">${i + 1}</span><span>${highlightJson(line)}</span></span>`)
-      .join("")}</pre>${note}`;
+  const JSON_LINE_H = 19;
+  const JSON_OVERSCAN = 8;
+  const JSON_INITIAL = 80;
+  function jsonLinesFor(block, rows) {
+    if (!block._jsonLines) block._jsonLines = JSON.stringify(rows, null, 2).split("\n");
+    return block._jsonLines;
+  }
+  function jsonPad(height) {
+    return height > 0 ? `<span class="json-pad" style="height:${height}px"></span>` : "";
+  }
+  function jsonWindowHTML(lines, start, end, lineH) {
+    const gutter = String(lines.length).length;
+    return jsonPad(start * lineH)
+      + lines.slice(start, end).map((line, i) => `<span class="json-line"><span class="json-gutter" style="width:${gutter}ch">${start + i + 1}</span><span>${highlightJson(line)}</span></span>`).join("")
+      + jsonPad((lines.length - end) * lineH);
+  }
+  function jsonBody(block, rows) {
+    const lines = jsonLinesFor(block, rows);
+    const end = Math.min(lines.length, JSON_INITIAL);
+    return `<pre class="json json-virt">${jsonWindowHTML(lines, 0, end, JSON_LINE_H)}</pre>`;
+  }
+  function renderJsonWindow(scroller) {
+    const pre = scroller?.querySelector?.(":scope > pre.json-virt");
+    if (!pre) return;
+    const lines = blockForScroller(scroller)?._jsonLines;
+    if (!lines) return;
+    if (!pre._lineH) {
+      const probe = pre.querySelector(".json-line");
+      if (probe) pre._lineH = probe.getBoundingClientRect().height || JSON_LINE_H;
+    }
+    const lineH = pre._lineH || JSON_LINE_H;
+    const rect = scroller.getBoundingClientRect();
+    const hidden = Math.max(0, rect.top - pre.getBoundingClientRect().top);
+    const visible = Math.max(160, rect.height);
+    const start = Math.max(0, Math.floor(hidden / lineH) - JSON_OVERSCAN);
+    const end = Math.min(lines.length, Math.ceil((hidden + visible) / lineH) + JSON_OVERSCAN);
+    pre.innerHTML = jsonWindowHTML(lines, start, end, lineH);
+  }
+  function scheduleJsonWindow(scroller) {
+    if (!scroller || scroller._jsonRaf) return;
+    scroller._jsonRaf = requestAnimationFrame(() => { scroller._jsonRaf = 0; renderJsonWindow(scroller); });
   }
   const CELL_MAX = 320;
   function cell(value) {
@@ -892,7 +919,16 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     if (!root) return;
     const scrollers = root.matches?.(".result-body, .expand-body") ? [root] : $$(".result-body, .expand-body", root);
     scrollers.forEach((scroller) => {
+      if (!scroller._scrollBound) {
+        scroller._scrollBound = true;
+        scroller.addEventListener("scroll", () => {
+          scheduleTableWindow(scroller);
+          scheduleJsonWindow(scroller);
+          syncTableFade(scroller);
+        }, { passive: true });
+      }
       if (scroller.querySelector(":scope > .result-table")) renderTableWindow(scroller);
+      if (scroller.querySelector(":scope > pre.json-virt")) renderJsonWindow(scroller);
     });
   }
   function tableHeadHTML(keys, view) {
@@ -990,7 +1026,7 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     if (output.kind === "table") return tablePayloadBody(block);
     if (output.kind === "raw") return rawTextBody(output.text, full);
     if (output.kind === "browse") return browseBody(output.browse);
-    if (Array.isArray(output.preview)) return jsonBody(output.preview, full, rowCount(block));
+    if (Array.isArray(output.preview)) return jsonBody(block, output.preview);
     return jsonTextBody(output.text, full);
   }
   function resultCard(block, enter = false) {
@@ -1063,43 +1099,18 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
   }
   function appendBlock(block) {
     const area = $("#output-area");
-    const skeleton = area.querySelector("[data-skeleton]");
-    const transition = Boolean(skeleton) && typeof document.startViewTransition === "function" && !reduceMotion();
-    const html = resultCard(block, !transition);
-    const insert = () => {
-      if (skeleton) skeleton.outerHTML = html;
-      else area.insertAdjacentHTML("beforeend", html);
-      $("#empty-state").hidden = true;
-      const metric = area.querySelector(`[data-id="${block.id}"] .metric`);
-      if (metric && !block.error) {
-        const unit = String(block.countLabel || metric.textContent).split(" ").slice(1).join(" ") || (rowCount(block) === 1 ? "row" : "rows");
-        metric.textContent = `0 ${unit}`;
-      }
-      scrollOutputToBottom();
-      syncTableFades(area);
-      mountTables(area);
-    };
-    const countUp = () => {
-      const metric = area.querySelector(`[data-id="${block.id}"] .metric`);
-      if (!metric || block.error) return;
+    area.querySelector("[data-skeleton]")?.remove();
+    area.insertAdjacentHTML("beforeend", resultCard(block, true));
+    $("#empty-state").hidden = true;
+    const metric = area.querySelector(`[data-id="${block.id}"] .metric`);
+    if (metric && !block.error) {
+      const unit = String(block.countLabel || metric.textContent).split(" ").slice(1).join(" ") || (rowCount(block) === 1 ? "row" : "rows");
+      metric.textContent = `0 ${unit}`;
       countUpMetric(metric, rowCount(block), block.countLabel || metric.textContent);
-    };
-    if (!transition) {
-      insert();
-      countUp();
-    } else {
-      skeleton.style.viewTransitionName = "result-swap";
-      const swap = document.startViewTransition(() => {
-        insert();
-        const fresh = area.querySelector(`[data-id="${block.id}"]`);
-        if (fresh) fresh.style.viewTransitionName = "result-swap";
-      });
-      swap.finished.catch(() => {}).finally(() => {
-        const fresh = area.querySelector(`[data-id="${block.id}"]`);
-        if (fresh) fresh.style.viewTransitionName = "";
-        countUp();
-      });
     }
+    scrollOutputToBottom();
+    syncTableFades(area);
+    mountTables(area);
     pulseRunButton();
   }
 
@@ -1175,6 +1186,20 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     setTimeout(() => { btn.classList.remove("is-copied"); btn.innerHTML = icon("copy"); }, 1200);
   }
 
+  function copyToClipboard(text) {
+    navigator.clipboard.writeText(text).then(() => {
+      toast("success", "Copied", "Query copied to clipboard");
+    }).catch(() => {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+      toast("success", "Copied", "Query copied to clipboard");
+    });
+  }
+
   let echoAt = 0;
   function echoShortcut() {
     const now = performance.now();
@@ -1197,27 +1222,6 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     setTimeout(() => card.classList.remove("is-powering"), 780);
   }
 
-  const latencyHistory = new Map();
-  function recordLatency(block) {
-    const id = block?.connectionId || active?.id;
-    if (!id || !Number.isFinite(block?.duration)) return;
-    const series = latencyHistory.get(id) || [];
-    series.push(block.duration);
-    while (series.length > 5) series.shift();
-    latencyHistory.set(id, series);
-    paintLatency(id);
-  }
-  function paintLatency(id) {
-    const bars = document.querySelector(`.conn-card[data-conn-id="${CSS.escape(id)}"] .latency-bars`);
-    if (!bars) return;
-    const series = latencyHistory.get(id) || [];
-    [...bars.children].forEach((bar, index) => {
-      const value = series[index];
-      const scaled = value === undefined ? 2 : Math.max(2, Math.round((Math.log10(Math.max(1, value) + 1) / 3) * 9) + 2);
-      bar.style.setProperty("--h", `${Math.min(11, scaled)}px`);
-      bar.style.setProperty("--i", String(index));
-    });
-  }
 
   async function runQuery() {
     if (running) {
@@ -1284,15 +1288,12 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
   }
 
   function updateStats(block) {
-    $("#hero-latency").textContent = block.duration;
     $("#stat-rows").textContent = compact(rowCount(block));
     const total = history.length;
     const ok = history.filter((item) => item.ok).length;
     const success = total ? ((ok / total) * 100).toFixed(1) : "100";
     $('[data-telemetry="queries"]').textContent = String(total);
     $('[data-telemetry="success"]').textContent = success;
-    $('[data-telemetry="latency"]').textContent = String(block.duration);
-    recordLatency(block);
   }
 
   /* -------------------------------------------------------------- history */
@@ -1324,15 +1325,44 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
         group = g;
         html += `<div class="history-group">${g}</div>`;
       }
-      html += `<button type="button" class="hist-item" data-history-id="${esc(h.id)}">
+      html += `<button type="button" class="hist-item" data-history-id="${esc(h.id)}" style="grid-template-columns: 27px minmax(0, 1fr) auto; align-items:center;">
         <span class="hist-badge ${esc(h.tool)}">${h.tool === "redis" ? "R" : "AS"}</span>
-        <span class="hist-copy"><span class="hist-cmd">${esc(h.cmd)}</span>
+        <span class="hist-copy" style="min-width:0;"><span class="hist-cmd">${esc(h.cmd)}</span>
           <span class="hist-meta"><span class="${h.ok ? "ok" : "bad"}">${h.ok ? "ok" : "error"}</span>· ${h.rows} ${h.rows === 1 ? "row" : "rows"}</span></span>
-        <span class="hist-time">${esc(historyTime(h.createdAt))}</span>
+        <span class="hist-actions" style="display:flex;gap:4px;align-items:center;">
+          <button type="button" class="icon-btn" title="Copy query" data-action="copy-history" data-cmd="${esc(h.cmd)}"><svg class="i"><use href="#i-copy"/></svg></button>
+          <button type="button" class="icon-btn" title="Rerun" data-action="rerun-history" data-history-id="${esc(h.id)}"><svg class="i"><use href="#i-refresh"/></svg></button>
+          <button type="button" class="icon-btn" title="Expand" data-action="restore-history" data-history-id="${esc(h.id)}"><svg class="i"><use href="#i-expand"/></svg></button>
+        </span>
       </button>`;
     });
     host.innerHTML = html;
     $("#history-count").textContent = String(history.length);
+
+    // Attach event listeners for history actions
+    host.querySelectorAll("[data-action='copy-history']").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        copyToClipboard(btn.dataset.cmd);
+      });
+    });
+    host.querySelectorAll("[data-action='rerun-history']").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const entry = history.find((h) => h.id === btn.dataset.historyId);
+        if (entry) {
+          restoreHistory(entry);
+          runQuery();
+        }
+      });
+    });
+    host.querySelectorAll("[data-action='restore-history']").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const entry = history.find((h) => h.id === btn.dataset.historyId);
+        if (entry) restoreHistory(entry);
+      });
+    });
   }
 
   function addHistory(block) {
@@ -1457,7 +1487,12 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
   }
   $("#filter-btn").addEventListener("click", () => {
     if (plugin === "redis") {
-      toast("info", "Redis filters are inline", "Add MATCH / COUNT modifiers directly to the command.");
+      const panel = $("#redis-filter-panel");
+      if (!panel) {
+        createRedisFilterPanel();
+      } else {
+        panel.hidden = !panel.hidden;
+      }
       return;
     }
     const panel = $("#filter-panel");
@@ -2055,14 +2090,148 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
       runQuery();
       return;
     }
+    if (meta && event.key === "/") {
+      event.preventDefault();
+      toggleShortcutsHelp();
+      return;
+    }
     if (event.key === "Escape") {
       if (openSelect) closeCustomSelect({ focus: true });
       else if (!palette.hidden) closePalette();
       else if (!$("#expand-modal").hidden) $("#expand-modal").hidden = true;
       else if (!$("#filter-panel").hidden) $("#filter-panel").hidden = true;
+      else if (!$("#shortcuts-modal").hidden) closeShortcutsHelp();
       else closeMobilePanels();
     }
   });
+
+  /* Shortcuts help modal */
+  function toggleShortcutsHelp() {
+    const modal = $("#shortcuts-modal");
+    if (!modal) return;
+    if (modal.hidden) {
+      modal.hidden = false;
+      $("#shortcuts-filter").focus();
+    } else {
+      closeShortcutsHelp();
+    }
+  }
+
+  function closeShortcutsHelp() {
+    const modal = $("#shortcuts-modal");
+    if (!modal) return;
+    modal.hidden = true;
+    $("#shortcuts-filter").value = "";
+    filterShortcuts("");
+  }
+
+  function filterShortcuts(term) {
+    const modal = $("#shortcuts-modal");
+    if (!modal) return;
+    $$(".shortcut-group", modal).forEach((group) => {
+      const items = group.querySelectorAll(".shortcut-item");
+      let visible = 0;
+      items.forEach((item) => {
+        const text = item.textContent.toLowerCase();
+        const match = text.includes(term);
+        item.style.display = match ? "flex" : "none";
+        if (match) visible++;
+      });
+      group.style.display = visible ? "block" : "none";
+    });
+  }
+
+  function createRedisFilterPanel() {
+    const composerDock = $("#composer-dock");
+    const panel = document.createElement("section");
+    panel.className = "filter-panel";
+    panel.id = "redis-filter-panel";
+    panel.setAttribute("aria-label", "Redis filters");
+    panel.hidden = false;
+    panel.innerHTML = `
+      <div class="filter-head">
+        <div class="filter-title"><span class="filter-glyph"><svg class="i"><use href="#i-filter"/></svg></span><div><strong>Redis filter builder</strong><small>Native SCAN filters, applied server-side</small></div></div>
+        <button type="button" class="icon-btn" id="close-redis-filter" aria-label="Close filters"><svg class="i"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="filter-body" style="display:grid;gap:8px;padding:12px;">
+        <div class="cond-row" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;border:1px solid var(--line);border-radius:var(--r-md);background:rgba(255,255,255,.02);">
+          <span style="color:var(--text-4);font:500 var(--fs-2xs)/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;">MATCH</span>
+          <input class="cond-value" data-k="match" placeholder="pattern (e.g. user:*)" value="user:*" style="flex:1;min-width:140px;height:28px;padding:0 8px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--raised);color:var(--text);font:400 var(--fs-xs)/1 var(--mono);">
+        </div>
+        <div class="cond-row" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;border:1px solid var(--line);border-radius:var(--r-md);background:rgba(255,255,255,.02);">
+          <span style="color:var(--text-4);font:500 var(--fs-2xs)/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;">COUNT</span>
+          <input class="cond-value" data-k="count" placeholder="limit" value="100" style="width:80px;height:28px;padding:0 8px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--raised);color:var(--text);font:400 var(--fs-xs)/1 var(--mono);">
+        </div>
+        <div class="cond-row" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;border:1px solid var(--line);border-radius:var(--r-md);background:rgba(255,255,255,.02);">
+          <span style="color:var(--text-4);font:500 var(--fs-2xs)/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;">TYPE</span>
+          <select class="cond-value" data-k="type" style="height:28px;padding:0 28px 0 8px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--raised);color:var(--text);font:400 var(--fs-xs)/1 var(--mono);appearance:none;">
+            <option value="">any</option>
+            <option value="string">string</option>
+            <option value="hash">hash</option>
+            <option value="list">list</option>
+            <option value="set">set</option>
+            <option value="zset">sorted set</option>
+            <option value="stream">stream</option>
+          </select>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;color:var(--text-4);font:400 var(--fs-xs)/1.3 var(--mono);padding:8px;background:var(--accent-soft);border-radius:var(--r-sm);border:1px solid var(--accent-edge);">
+          <span>Generated:</span>
+          <code id="generated-scan" style="font-family:var(--mono);color:var(--accent-2);">SCAN 0 MATCH "user:*" COUNT 100 TYPE string</code>
+        </div>
+      </div>
+      <div class="filter-foot" style="display:flex;justify-content:flex-end;gap:8px;padding:12px;border-top:1px solid var(--line);">
+        <button type="button" class="ghost-btn" id="reset-redis-filter">Reset</button>
+        <button type="button" class="btn primary small" id="apply-redis-filter">Apply filter</button>
+      </div>
+    `;
+    composerDock.insertBefore(panel, composerDock.firstChild);
+
+    const matchInput = panel.querySelector('[data-k="match"]');
+    const countInput = panel.querySelector('[data-k="count"]');
+    const typeSelect = panel.querySelector('[data-k="type"]');
+    const generatedScan = panel.querySelector("#generated-scan");
+    const redisInput = $("#q-redis") || $("#q-redis-editor");
+
+    function updateGeneratedScan() {
+      const match = matchInput.value.trim();
+      const count = countInput.value.trim();
+      const type = typeSelect.value;
+      let cmd = "SCAN 0";
+      if (match) cmd += ` MATCH "${match}"`;
+      if (count) cmd += ` COUNT ${count}`;
+      if (type) cmd += ` TYPE ${type}`;
+      generatedScan.textContent = cmd;
+    }
+
+    [matchInput, countInput, typeSelect].forEach((el) => {
+      el.addEventListener("input", updateGeneratedScan);
+      el.addEventListener("change", updateGeneratedScan);
+    });
+
+    panel.querySelector("#close-redis-filter").addEventListener("click", () => {
+      panel.hidden = true;
+    });
+
+    panel.querySelector("#reset-redis-filter").addEventListener("click", () => {
+      matchInput.value = "user:*";
+      countInput.value = "100";
+      typeSelect.value = "string";
+      updateGeneratedScan();
+    });
+
+    panel.querySelector("#apply-redis-filter").addEventListener("click", () => {
+      if (redisEditor) {
+        redisEditor.setValue(generatedScan.textContent);
+      } else {
+        const input = $("#q-redis");
+        if (input) input.value = generatedScan.textContent;
+      }
+      panel.hidden = true;
+      toast("success", "Filter applied", "Redis SCAN command updated in composer");
+    });
+
+    updateGeneratedScan();
+  }
 
   /* ----------------------------------------------------------------- init */
   async function bootstrap() {
@@ -2101,5 +2270,93 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
   $("#history-count").textContent = String(history.length);
   requestAnimationFrame(moveIndicator);
   window.addEventListener("load", moveIndicator);
+
+  // Empty state orbital ring interaction
+  const emptyState = $("#empty-state");
+  if (emptyState) {
+    const orbitalRings = emptyState.querySelector(".orbital-rings");
+    const orbitalCore = emptyState.querySelector(".orbital-core");
+    const orbitalTooltip = emptyState.querySelector(".orbital-tooltip");
+    let quickConnect = emptyState.querySelector(".quick-connect");
+
+    if (!quickConnect) {
+      quickConnect = document.createElement("div");
+      quickConnect.className = "quick-connect";
+      emptyState.appendChild(quickConnect);
+    }
+
+    emptyState.addEventListener("mouseenter", () => {
+      if (orbitalRings) orbitalRings.style.animationDuration = "22s, 34s, 13s";
+      if (orbitalCore) orbitalCore.style.animationDuration = "3.5s";
+      if (orbitalTooltip) orbitalTooltip.style.opacity = "1";
+    });
+
+    emptyState.addEventListener("mouseleave", () => {
+      if (orbitalRings) orbitalRings.style.animationDuration = "";
+      if (orbitalCore) orbitalCore.style.animationDuration = "";
+      if (orbitalTooltip) orbitalTooltip.style.opacity = "0";
+    });
+
+    emptyState.addEventListener("click", () => {
+      const conns = connectionGroups(conns, presetConfig.profiles).flatMap(g => g.connections);
+      if (conns.length) {
+        quickConnect.innerHTML = `
+          <div class="eyebrow" style="margin-bottom:8px;">Quick connect</div>
+          ${conns.slice(0, 5).map(conn => `
+            <button type="button" class="conn-card" style="width:100%;justify-content:flex-start;" data-conn-id="${conn.id}">
+              <span class="conn-orb ${conn.tool === "redis" ? "orb-redis" : "orb-aerospike"}"><span class="orb-letter">${conn.tool === "redis" ? "R" : "AS"}</span></span>
+              <span class="conn-copy"><strong>${esc(conn.name || "New connection")}</strong><small>${conn.host || "—"}:${conn.port || "—"}</small></span>
+              <span class="conn-tail"><span class="env-tag env-${conn.environment === "stage" ? "stage" : "prod"}">${conn.environment === "stage" ? "stage" : "prod"}</span></span>
+            </button>
+          `).join("")}
+          <button type="button" class="ghost-btn" style="width:100%;margin-top:8px;justify-content:center;" id="new-conn-btn-quick">
+            <svg class="i"><use href="#i-plus"/></svg> New connection
+          </button>
+        `;
+        quickConnect.classList.add("visible");
+        quickConnect.querySelectorAll("[data-conn-id]").forEach(btn => {
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            selectConnection(btn.dataset.connId);
+            quickConnect.classList.remove("visible");
+          });
+        });
+        quickConnect.querySelector("#new-conn-btn-quick")?.addEventListener("click", (e) => {
+          e.stopPropagation();
+          $("#new-connection").click();
+          quickConnect.classList.remove("visible");
+        });
+      } else {
+        quickConnect.innerHTML = `
+          <div class="eyebrow" style="margin-bottom:8px;">Quick connect</div>
+          <button type="button" class="ghost-btn" style="width:100%;justify-content:center;" id="new-conn-btn-quick">
+            <svg class="i"><use href="#i-plus"/></svg> New connection
+          </button>
+        `;
+        quickConnect.classList.add("visible");
+        quickConnect.querySelector("#new-conn-btn-quick")?.addEventListener("click", (e) => {
+          e.stopPropagation();
+          $("#new-connection").click();
+          quickConnect.classList.remove("visible");
+        });
+      }
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!emptyState.contains(e.target)) {
+        quickConnect.classList.remove("visible");
+      }
+    });
+  }
+
+  // Shortcuts modal events
+  const shortcutsModal = $("#shortcuts-modal");
+  if (shortcutsModal) {
+    shortcutsModal.addEventListener("click", (e) => {
+      if (e.target === shortcutsModal) closeShortcutsHelp();
+    });
+    $("#shortcuts-filter")?.addEventListener("input", (e) => filterShortcuts(e.target.value.toLowerCase()));
+  }
+
   bootstrap();
 })();

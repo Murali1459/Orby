@@ -61,7 +61,7 @@ func redisRows(value any) []map[string]any {
 
 func redisRaw(value any) string {
 	if !redisRawStructured(value) {
-		return redisRawScalar(value, false)
+		return redisRawScalar(value)
 	}
 	lines := redisRawCollection(value, 0)
 	rendered := make([]string, 0, len(lines))
@@ -99,9 +99,9 @@ func redisRawStructured(value any) bool {
 func redisRawCollection(value any, depth int) []redisRawLine {
 	reflected := reflect.ValueOf(value)
 	if reflected.Len() == 0 {
-		empty := "(empty array)"
+		empty := "(empty list or set)"
 		if reflected.Kind() == reflect.Map {
-			empty = "(empty map)"
+			empty = "(empty hash)"
 		}
 		return []redisRawLine{{depth: depth, text: empty}}
 	}
@@ -138,13 +138,13 @@ func redisRawCollection(value any, depth int) []redisRawLine {
 func redisRawItem(value any, depth, index, width int) []redisRawLine {
 	prefix := redisRawIndex(index, width)
 	if !redisRawStructured(value) {
-		return []redisRawLine{{depth: depth, text: prefix + " " + redisRawScalar(value, true)}}
+		return []redisRawLine{{depth: depth, text: prefix + " " + redisRawScalar(value)}}
 	}
 	reflected := reflect.ValueOf(value)
 	if reflected.Len() == 0 {
-		empty := "(empty array)"
+		empty := "(empty list or set)"
 		if reflected.Kind() == reflect.Map {
-			empty = "(empty map)"
+			empty = "(empty hash)"
 		}
 		return []redisRawLine{{depth: depth, text: prefix + " " + empty}}
 	}
@@ -155,24 +155,26 @@ func redisRawIndex(index, width int) string {
 	return fmt.Sprintf("%*d)", width, index)
 }
 
-func redisRawScalar(value any, quoted bool) string {
-	if value == nil {
-		if quoted {
-			return "(nil)"
-		}
-		return ""
-	}
-	var text string
+func redisRawScalar(value any) string {
 	switch value := value.(type) {
+	case nil:
+		return "(nil)"
 	case []byte:
-		text = string(value)
+		return strconv.Quote(string(value))
 	case string:
-		text = value
+		return strconv.Quote(value)
+	case int64:
+		return fmt.Sprintf("(integer) %d", value)
+	case int:
+		return fmt.Sprintf("(integer) %d", value)
+	case float64:
+		return fmt.Sprintf("(double) %s", strconv.FormatFloat(value, 'g', -1, 64))
+	case bool:
+		if value {
+			return "(true)"
+		}
+		return "(false)"
 	default:
 		return fmt.Sprint(value)
 	}
-	if quoted {
-		return strconv.Quote(text)
-	}
-	return text
 }

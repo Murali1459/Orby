@@ -63,7 +63,7 @@ func (server *server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 		return
 	}
 	switch {
-	case server.presets.PythonIDE.Enabled && (request.URL.Path == server.presets.PythonIDE.Path || request.URL.Path == server.presets.PythonIDE.Path+"/login" || request.URL.Path == server.presets.PythonIDE.Path+"/logout"):
+	case server.presets.PythonIDE.Enabled && (request.URL.Path == server.presets.PythonIDE.Path || strings.HasPrefix(request.URL.Path, server.presets.PythonIDE.Path+"/")):
 		server.pythonIDE(writer, request)
 	case request.URL.Path == "/":
 		server.index(writer, request)

@@ -1,0 +1,19 @@
+{
+  "name": "orby-editor",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/entry.js --bundle --minify --format=iife --global-name=OrbyEditor --target=chrome110 --legal-comments=none --outfile=../../static/vendor/orby-editor.js"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "^6.18.0",
+    "@codemirror/commands": "^6.6.0",
+    "@codemirror/language": "^6.10.0",
+    "@codemirror/state": "^6.4.0",
+    "@codemirror/view": "^6.28.0",
+    "@lezer/highlight": "^1.2.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.0"
+  }
+}

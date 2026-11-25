@@ -129,7 +129,6 @@
             <div class="telemetry-grid">
               <div class="telemetry-stat"><strong data-telemetry="queries">0</strong><span>queries</span></div>
               <div class="telemetry-stat"><strong data-telemetry="success">100</strong><span>success %</span></div>
-              <div class="telemetry-stat"><strong data-telemetry="latency">0</strong><span>last ms</span></div>
             </div>
           </div>
           <button type="button" class="rail-settings" id="rail-settings">
@@ -159,7 +158,8 @@
         </header>
 
         <div class="output-scroll" id="output-scroll">
-          <div class="empty-state" id="empty-state" hidden>
+          <div class="empty-state interactive" id="empty-state" hidden>
+            <div class="orbital-tooltip" aria-hidden="true">Click to connect →</div>
             <div class="orbital-stage" aria-hidden="true">
               <svg viewBox="0 0 420 420" class="orbital-svg">
                 <defs>
@@ -277,7 +277,6 @@
                 <strong id="hero-name">No connection</strong>
                 <small id="hero-host">Choose a connection</small>
               </div>
-              <div class="hero-latency"><strong id="hero-latency">—</strong><span>ms</span></div>
             </div>
 
             <div class="field-grid">
@@ -354,6 +353,55 @@
         <button type="button" class="icon-btn" id="expand-close" aria-label="Close result inspector"><svg class="i"><use href="#i-x"/></svg></button>
       </header>
       <div class="expand-body" id="expand-body"></div>
+    </div>
+  </div>
+
+  <div class="overlay" id="shortcuts-modal" hidden>
+    <div class="palette" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" style="width:min(640px,96vw);max-height:82vh;overflow:hidden;">
+      <div class="palette-search" style="border-bottom:1px solid var(--line);">
+        <svg class="i"><use href="#i-search"/></svg>
+        <input placeholder="Filter shortcuts…" style="flex:1;border:0;background:none;outline:none;color:var(--text);font-size:var(--fs-base);" id="shortcuts-filter">
+        <kbd>esc</kbd>
+      </div>
+      <div class="palette-list" style="flex:1;overflow:auto;padding:16px;">
+        <div class="shortcuts-grid" style="display:grid;grid-template-columns:repeat(2,1fr);gap:16px;">
+          <div class="shortcut-group" style="background:var(--raised);border:1px solid var(--line);border-radius:var(--r-md);padding:16px;">
+            <h4 style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.1em;color:var(--text-4);margin-bottom:12px;border-bottom:1px solid var(--line);padding-bottom:8px;">Global</h4>
+            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Command palette</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>⌘</kbd><kbd>K</kbd></span></div>
+            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">This help</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>⌘</kbd><kbd>/</kbd></span></div>
+            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Clear console</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>K</kbd></span></div>
+          </div>
+          <div class="shortcut-group" style="background:var(--raised);border:1px solid var(--line);border-radius:var(--r-md);padding:16px;">
+            <h4 style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.1em;color:var(--text-4);margin-bottom:12px;border-bottom:1px solid var(--line);padding-bottom:8px;">Composer</h4>
+            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Run query</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>⌘</kbd><kbd>↵</kbd></span></div>
+            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Autocomplete</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>Tab</kbd></span></div>
+            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Cycle format</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>F</kbd></span></div>
+          </div>
+          <div class="shortcut-group" style="background:var(--raised);border:1px solid var(--line);border-radius:var(--r-md);padding:16px;">
+            <h4 style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.1em;color:var(--text-4);margin-bottom:12px;border-bottom:1px solid var(--line);padding-bottom:8px;">Panels</h4>
+            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Toggle rail</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>⌘</kbd><kbd>B</kbd></span></div>
+            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Toggle inspector</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>B</kbd></span></div>
+            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">History panel</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>⌘</kbd><kbd>H</kbd></span></div>
+          </div>
+          <div class="shortcut-group" style="background:var(--raised);border:1px solid var(--line);border-radius:var(--r-md);padding:16px;">
+            <h4 style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.1em;color:var(--text-4);margin-bottom:12px;border-bottom:1px solid var(--line);padding-bottom:8px;">Results</h4>
+            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Copy result</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>⌘</kbd><kbd>C</kbd></span></div>
+            <div class="shortcut-item" style="display:flex;justify_content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Expand result</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>⌘</kbd><kbd>E</kbd></span></div>
+            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Rerun query</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>⌘</kbd><kbd>R</kbd></span></div>
+          </div>
+          <div class="shortcut-group" style="background:var(--raised);border:1px solid var(--line);border-radius:var(--r-md);padding:16px;grid-column:span 2;">
+            <h4 style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.1em;color:var(--text-4);margin-bottom:12px;border-bottom:1px solid var(--line);padding-bottom:8px;">Navigation</h4>
+            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Navigate lists</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>↑</kbd><kbd>↓</kbd></span></div>
+            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Select/Activate</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>↵</kbd></span></div>
+            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Close modal</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>Esc</kbd></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="palette-foot" style="border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:14px;padding:8px 13px;background:rgba(0,0,0,.16);color:var(--text-4);font:500 var(--fs-2xs)/1 var(--mono);letter-spacing:.03em;">
+        <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
+        <span><kbd>↵</kbd> select</span>
+        <span class="palette-brand" style="margin-left:auto;color:var(--ok);text-transform:uppercase;letter-spacing:.08em;"><span class="live-dot"></span>Orby shortcuts</span>
+      </div>
     </div>
   </div>
 

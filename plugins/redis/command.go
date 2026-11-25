@@ -261,6 +261,28 @@ func tokenizeRedis(source string) ([]string, error) {
 	return tokens, nil
 }
 
+// splitScript parses a multi-line Redis script into per-line validated token
+// slices. Blank lines and # comments are skipped; each remaining line is one
+// command, mirroring redis-cli's stdin behaviour.
+func splitScript(query string, allowWrites bool) ([][]string, error) {
+	var script [][]string
+	for _, line := range strings.Split(query, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		tokens, err := validateRedis(line, allowWrites)
+		if err != nil {
+			return nil, err
+		}
+		script = append(script, tokens)
+	}
+	if len(script) == 0 {
+		return nil, fmt.Errorf("redis command cannot be empty")
+	}
+	return script, nil
+}
+
 // validateRedis tokenizes query and, unless allowWrites is set (a Stage
 // connection), rejects any command outside the read-only allow-list.
 func validateRedis(query string, allowWrites bool) ([]string, error) {

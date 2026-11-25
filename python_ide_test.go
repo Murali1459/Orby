@@ -94,8 +94,8 @@ func TestPythonIDEIsHiddenWhenDisabledAndUsesSignInPage(t *testing.T) {
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "Orby Python Workspace") {
 		t.Fatalf("authenticated endpoint = %d %s", response.Code, response.Body.String())
 	}
-	if !strings.Contains(response.Body.String(), `id="highlight"`) || !strings.Contains(response.Body.String(), "/static/python_ide.js") {
-		t.Fatal("authenticated editor is missing Python syntax highlighting")
+	if !strings.Contains(response.Body.String(), `id="cm-host"`) || !strings.Contains(response.Body.String(), "/static/vendor/orby-editor.js") || !strings.Contains(response.Body.String(), "/static/python_ide.js") {
+		t.Fatal("authenticated editor is missing the CodeMirror Python editor")
 	}
 	for _, expected := range []string{`id="copy-portable"`, `id="portable-connections"`, `127.0.0.1`, `preset:fake`} {
 		if !strings.Contains(response.Body.String(), expected) {
@@ -326,7 +326,7 @@ func TestPythonIDEShowsOnlyScriptExceptionMessage(t *testing.T) {
 		t.Skip("python3 is not installed")
 	}
 	server := pythonTestServer(t)
-	result, status := server.executePython(t.Context(), `raise RuntimeError("database unavailable")`)
+	result, status := server.executePython(t.Context(), `raise RuntimeError("database unavailable")`, nil)
 	if status != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d result=%#v", status, result)
 	}
@@ -380,5 +380,19 @@ func TestPythonIDEStreamsOutputAsSSE(t *testing.T) {
 	}
 	if string(streamed) != "live\n" {
 		t.Fatalf("streamed output = %q", streamed)
+	}
+}
+
+func TestExecutePythonInjectsArgs(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is not installed")
+	}
+	server := pythonTestServer(t)
+	result, status := server.executePython(t.Context(), `print(args["name"], args["times"])`, map[string]any{"name": "orby", "times": 2})
+	if status != http.StatusOK {
+		t.Fatalf("status = %d result=%#v", status, result)
+	}
+	if strings.TrimSpace(result.Output) != "orby 2" {
+		t.Fatalf("output = %q", result.Output)
 	}
 }

@@ -944,8 +944,8 @@ func TestQueryReturnsJSONWhenRequested(t *testing.T) {
 	}
 }
 
-func TestJSONOutputPreviewIsBounded(t *testing.T) {
-	rows := make([]map[string]any, jsonPreviewRows+25)
+func TestJSONOutputPreviewIsFull(t *testing.T) {
+	rows := make([]map[string]any, 525)
 	for index := range rows {
 		rows[index] = map[string]any{"i": index}
 	}
@@ -960,8 +960,8 @@ func TestJSONOutputPreviewIsBounded(t *testing.T) {
 	if !ok {
 		t.Fatalf("preview type = %T, want []any", output.Preview)
 	}
-	if len(preview) != jsonPreviewRows {
-		t.Fatalf("preview length = %d, want %d", len(preview), jsonPreviewRows)
+	if len(preview) != len(rows) {
+		t.Fatalf("preview length = %d, want %d", len(preview), len(rows))
 	}
 	if len(output.Text) == 0 {
 		t.Fatal("full JSON text was not preserved for copy")

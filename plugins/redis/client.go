@@ -55,7 +55,11 @@ func (client *nativeRedisClient) Execute(ctx context.Context, tokens []string) (
 	for index, token := range tokens {
 		arguments[index] = token
 	}
-	return client.client.Do(ctx, arguments...).Result()
+	value, err := client.client.Do(ctx, arguments...).Result()
+	if err == redislib.Nil {
+		return nil, nil
+	}
+	return value, err
 }
 
 func (client *nativeRedisClient) Ping() error { return client.client.Ping(client.ctx).Err() }

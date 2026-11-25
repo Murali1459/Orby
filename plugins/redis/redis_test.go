@@ -342,7 +342,7 @@ func TestRunRedisFormatsRawLikeRedisCLI(t *testing.T) {
 	redisClientFactory = func(bool, []address, int) (redisClient, error) { return client, nil }
 
 	result, err := runRedis(queryRequest{Query: "MGET first second", Format: "raw", Host: "node", Port: "6379"})
-	if err != nil || !result.IsRaw || result.Raw != "1) \"first\"\n2) 1) \"second\"\n   2) 3" {
+	if err != nil || !result.IsRaw || result.Raw != "1) \"first\"\n2) 1) \"second\"\n   2) (integer) 3" {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
 }
@@ -364,7 +364,7 @@ func TestRedisRawFormatsArbitraryMapTypes(t *testing.T) {
 				2:         []byte("two"),
 				"profile": map[string]string{"role": "admin", "name": "Ada"},
 			},
-			want: "1) 1) 2\n   2) \"two\"\n2) 1) \"profile\"\n   2) 1) 1) \"name\"\n         2) \"Ada\"\n      2) 1) \"role\"\n         2) \"admin\"",
+			want: "1) 1) (integer) 2\n   2) \"two\"\n2) 1) \"profile\"\n   2) 1) 1) \"name\"\n         2) \"Ada\"\n      2) 1) \"role\"\n         2) \"admin\"",
 		},
 	}
 	for _, test := range tests {
@@ -493,5 +493,24 @@ func TestTokenizeRedis(t *testing.T) {
 		if _, err := tokenizeRedis(source); err == nil {
 			t.Fatalf("invalid command accepted: %q", source)
 		}
+	}
+}
+
+func TestRunRedisMultiLineScript(t *testing.T) {
+	original := redisClientFactory
+	defer func() { redisClientFactory = original }()
+	client := &fakeRedis{value: []byte("pong")}
+	redisClientFactory = func(bool, []address, int) (redisClient, error) { return client, nil }
+
+	result, err := runRedis(queryRequest{Query: "PING\n# comment\nECHO hi", Format: "raw", Host: "node", Port: "6379"})
+	if err != nil || !result.IsRaw {
+		t.Fatalf("result=%#v err=%v", result, err)
+	}
+	want := "> PING\n\"pong\"\n\n> ECHO hi\n\"pong\"\n"
+	if result.Raw != want {
+		t.Fatalf("raw=%q want %q", result.Raw, want)
+	}
+	if result.RowCount != 2 || !result.HasCount || result.CountUnit != "command" {
+		t.Fatalf("count=%d has=%v unit=%s", result.RowCount, result.HasCount, result.CountUnit)
 	}
 }

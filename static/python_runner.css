@@ -1,0 +1,37 @@
+.runner-body { display: grid; grid-template-rows: 48px minmax(0, 1fr); height: 100vh; }
+.runner-workspace { display: grid; grid-template-columns: minmax(320px, 420px) minmax(0, 1fr); min-height: 0; }
+.runner-form-pane { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--panel); }
+.runner-controls { display: grid; gap: 12px; padding: 14px; border-bottom: 1px solid var(--line-soft); }
+.runner-field { display: grid; gap: 5px; color: var(--text-3); font: 500 var(--fs-2xs)/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+.runner-field input, .runner-field select {
+  height: 32px; padding: 0 9px;
+  border: 1px solid var(--line); border-radius: var(--r-sm);
+  background: var(--raised); color: var(--text);
+  font: 400 var(--fs-sm)/1 var(--sans); text-transform: none; letter-spacing: 0;
+}
+.runner-field input:focus, .runner-field select:focus { outline: none; border-color: var(--accent-edge); box-shadow: 0 0 0 2px var(--accent-soft); }
+.runner-field small { color: var(--text-4); font: 400 var(--fs-2xs)/1.4 var(--sans); text-transform: none; letter-spacing: 0; }
+.runner-check { display: flex; align-items: center; gap: 8px; }
+.runner-check input { width: 16px; height: 16px; }
+.runner-args { display: grid; gap: 10px; }
+.runner-noargs { color: var(--text-4); font: 400 var(--fs-xs)/1.5 var(--sans); }
+.runner-controls #run {
+  height: 34px; border: 0; border-radius: var(--r-md);
+  background: linear-gradient(135deg, var(--accent-2), var(--accent) 60%, var(--accent-3));
+  color: #fff; font-weight: 560;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 10px 26px -12px var(--accent-edge);
+}
+.runner-controls #run:disabled { opacity: .6; cursor: wait; }
+.runner-preview { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 12px 14px; color: var(--text-4); font: 400 var(--fs-2xs)/1.6 var(--mono); white-space: pre-wrap; }
+
+.runner-scripts { display: flex; flex-direction: column; max-height: 240px; min-height: 120px; border-bottom: 1px solid var(--line-soft); }
+.runner-scripts .preset-list { flex: 1; overflow-y: auto; }
+
+.runner-add { justify-self: start; height: 28px; padding: 0 10px; border: 1px dashed var(--line-strong); border-radius: var(--r-sm); background: transparent; color: var(--text-3); font: 500 var(--fs-xs)/1 var(--sans); }
+.runner-add:hover { border-color: var(--accent-edge); color: var(--accent-2); background: var(--accent-soft); }
+.runner-custom { display: grid; gap: 8px; }
+.runner-custom-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; }
+.runner-custom-row input { height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--raised); color: var(--text); font: 400 var(--fs-sm)/1 var(--sans); }
+.runner-custom-row input:focus { outline: none; border-color: var(--accent-edge); box-shadow: 0 0 0 2px var(--accent-soft); }
+.runner-custom-row button { width: 28px; height: 30px; border: 0; border-radius: var(--r-xs); background: none; color: var(--text-4); }
+.runner-custom-row button:hover { background: var(--danger-soft); color: var(--danger); }

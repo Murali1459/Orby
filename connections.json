@@ -27,5 +27,11 @@
         }
       ]
     }
-  ]
+  ],
+  "pythonIde": {
+    "enabled": true,
+    "path": "/python",
+    "username": "operator",
+    "passwordHash": "$2a$12$2/nrDO1ITqq6Io38o6Skgua1r6tyYSx6jNl2/JWr/ZJl9pG.XP8fu"
+  }
 }

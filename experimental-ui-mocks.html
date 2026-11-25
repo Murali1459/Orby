@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Experimental UI — Current vs Improved Mockups</title>
+  <link rel="stylesheet" href="/static/experimental/tokens.css">
+  <link rel="stylesheet" href="/static/experimental/console.css">
+  <link rel="stylesheet" href="/static/experimental/panels.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: var(--sans); background: var(--bg); color: var(--text); padding: 24px; line-height: 1.6; }
+    .mockup-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 48px; }
+    @media (max-width: 900px) { .mockup-grid { grid-template-columns: 1fr; } }
+    .mockup-card { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); overflow: hidden; }
+    .mockup-header { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel-2); }
+    .mockup-badge { font-size: var(--fs-2xs); font-weight: 600; padding: 2px 8px; border-radius: var(--pill); text-transform: uppercase; letter-spacing: .08em; }
+    .badge-current { background: var(--warn-soft); color: var(--warn); }
+    .badge-improved { background: var(--ok-soft); color: var(--ok); }
+    .mockup-title { font-weight: 500; color: var(--text); }
+    .mockup-body { padding: 16px; min-height: 200px; }
+    .mockup-body.new-feature { border-left: 3px solid var(--accent); }
+    .comparison-label { font-size: var(--fs-xs); color: var(--text-4); text-transform: uppercase; letter-spacing: .1em; margin-bottom: 8px; }
+    .frame { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--raised); overflow: hidden; font-family: var(--mono); font-size: var(--fs-sm); }
+    .frame-header { padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel-2); display: flex; gap: 6px; }
+    .frame-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong); }
+    .frame-dot.red { background: #ff5f57; }
+    .frame-dot.yellow { background: #ffbd2e; }
+    .frame-dot.green { background: #28ca42; }
+    .frame-content { padding: 12px; white-space: pre-wrap; overflow-x: auto; }
+    .mockup-annotation { font-size: var(--fs-xs); color: var(--text-3); margin-top: 8px; padding: 8px; background: var(--raised); border-radius: var(--r-sm); }
+    h1 { font-size: var(--fs-hero); font-weight: 500; margin-bottom: 8px; }
+    h2 { font-size: var(--fs-xl); font-weight: 540; margin: 32px 0 16px; }
+    p { color: var(--text-2); }
+    .arrow { display: flex; align-items: center; justify-content: center; font-size: 24px; color: var(--accent); }
+    @media (max-width: 900px) { .arrow { transform: rotate(90deg); } }
+    .shortcuts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .shortcut-group { background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-md); padding: 16px; }
+    .shortcut-group h4 { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .1em; color: var(--text-4); margin-bottom: 12px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+    .shortcut-item { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; font-size: var(--fs-sm); }
+    .shortcut-key { color: var(--accent-2); font-family: var(--mono); white-space: nowrap; }
+    .shortcut-desc { color: var(--text-2); text-align: right; }
+    .legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 16px; }
+    .legend-item { display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--text-3); }
+    .legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+  </style>
+</head>
+<body>
+  <h1>Experimental UI — Mockups</h1>
+  <p>Side-by-side comparison of current experimental UI and proposed improvements. Open in browser to view.</p>
+
+  <!-- 1. EMPTY STATE -->
+  <h2>1. Empty State — Make Orbital Ring Interactive</h2>
+  <div class="mockup-grid">
+    <div class="mockup-card">
+      <div class="mockup-header">
+        <span class="mockup-badge badge-current">Current</span>
+        <span class="mockup-title">Empty State</span>
+      </div>
+      <div class="mockup-body">
+        <div class="comparison-label">Passive orbital ring — beautiful but static</div>
+        <div class="frame">
+          <div class="frame-header"><div class="frame-dot red"></div><div class="frame-dot yellow"></div><div class="frame-dot green"></div></div>
+          <div class="frame-content">
+              ┌──────────────────────────────────────┐
+              │     [Orbital SVG Animation]          │
+              │     ● Satellite orbiting rings       │
+              │     ● Core breathing animation       │
+              │     ● Film grain overlay             │
+              └──────────────────────────────────────┘
+
+            Orbital observatory
+            The console is listening.
+            Pick a connection, compose a read-only query,
+            and results will land here as inspectable blocks.
+
+            ┌────────────┐ ┌────────────┐ ┌────────────┐
+            │ ⌘K commands│ │ ⌘↵ run     │ │ Tab complete│
+            └────────────┘ └────────────┘ └────────────┘
+          </div>
+        </div>
+        <div class="mockup-annotation">No interaction possible. User must know ⌘K or click rail.</div>
+      </div>
+    </div>
+
+    <div class="mockup-card">
+      <div class="mockup-header">
+        <span class="mockup-badge badge-improved">Improved</span>
+        <span class="mockup-title">Empty State</span>
+      </div>
+      <div class="mockup-body">
+        <div class="comparison-label">Ring becomes a connection launcher on hover/click</div>
+        <div class="frame">
+          <div class="frame-header"><div class="frame-dot red"></div><div class="frame-dot yellow"></div><div class="frame-dot green"></div></div>
+          <div class="frame-content">
+              ┌──────────────────────────────────────┐
+              │     [Orbital SVG Animation]          │
+              │     ▲ "Click to connect" tooltip     │
+              │     ● Ring speeds up on hover        │
+              │     ● Core brightens on hover        │
+              └──────────────────────────────────────┘
+
+            Orbital observatory
+            The console is listening.
+            Pick a connection, compose a read-only query,
+            and results will land here as inspectable blocks.
+
+            ┌────────────────────────────────────────┐
+            │ Quick connect:                          │
+            │ ● aerospike-local  127.0.0.1:13000  AS │
+            │ ● redis-local      127.0.0.1:16379  RD │
+            └────────────────────────────────────────┘
+
+            ┌────────────┐ ┌────────────┐ ┌────────────┐
+            │ ⌘K commands│ │ ⌘↵ run     │ │ Tab complete│
+            └────────────┘ └────────────┘ └────────────┘
+          </div>
+        </div>
+        <div class="mockup-annotation">Click ring → opens palette filtered to Connections. Hover speeds orbit 2x.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. HISTORY ITEM -->
+  <h2>2. History Items — Add Copy/Rerun Actions</h2>
+  <div class="mockup-grid">
+    <div class="mockup-card">
+      <div class="mockup-header">
+        <span class="mockup-badge badge-current">Current</span>
+        <span class="mockup-title">History List</span>
+      </div>
+      <div class="mockup-body">
+        <div class="comparison-label">Click restores to composer — no copy, no direct rerun</div>
+        <div class="frame">
+          <div class="frame-header"><div class="frame-dot red"></div><div class="frame-dot yellow"></div><div class="frame-dot green"></div></div>
+          <div class="frame-content">
+    Today
+    ┌────────────────────────────────────────────┐
+    │ [AS] SELECT * FROM users WHERE PK="123"   │
+    │    ok · 1 row · 2m ago                     │
+    └────────────────────────────────────────────┘
+    ┌────────────────────────────────────────────┐
+    │ [RD] GET session:abc123                   │
+    │    ok · 1 row · 15m ago                    │
+    └────────────────────────────────────────────┘
+    Earlier
+    ┌────────────────────────────────────────────┐
+    │ [AS] SELECT * FROM orders LIMIT 100       │
+    │    ok · 100 rows · 3h ago                  │
+    └────────────────────────────────────────────┘
+          </div>
+        </div>
+        <div class="mockup-annotation">To copy query: restore → select all → copy (3 steps)</div>
+      </div>
+    </div>
+
+    <div class="mockup-card">
+      <div class="mockup-header">
+        <span class="mockup-badge badge-improved">Improved</span>
+        <span class="mockup-title">History List</span>
+      </div>
+      <div class="mockup-body">
+        <div class="comparison-label">Inline actions: copy, rerun, expand</div>
+        <div class="frame">
+          <div class="frame-header"><div class="frame-dot red"></div><div class="frame-dot yellow"></div><div class="frame-dot green"></div></div>
+          <div class="frame-content">
+    Today
+    ┌────────────────────────────────────────────────────┐
+    │ [AS] SELECT * FROM users WHERE PK="123"           │
+    │    ok · 1 row · 2m ago    [copy] [rerun] [expand] │
+    └────────────────────────────────────────────────────┘
+    ┌────────────────────────────────────────────────────┐
+    │ [RD] GET session:abc123                           │
+    │    ok · 1 row · 15m ago   [copy] [rerun] [expand] │
+    └────────────────────────────────────────────────────┘
+    Earlier
+    ┌────────────────────────────────────────────────────┐
+    │ [AS] SELECT * FROM orders LIMIT 100               │
+    │    ok · 100 rows · 3h ago  [copy] [rerun] [expand]│
+    └────────────────────────────────────────────────────┘
+          </div>
+        </div>
+        <div class="mockup-annotation">One-click copy to clipboard. Rerun executes immediately with same connection.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. LATENCY BARS -->
+  <h2>3. Connection Rail — Replace Fake Latency Bars</h2>
+  <div class="mockup-grid">
+    <div class="mockup-card">
+      <div class="mockup-header">
+        <span class="mockup-badge badge-current">Current</span>
+        <span class="mockup-title">Connection Card</span>
+      </div>
+      <div class="mockup-body">
+        <div class="comparison-label">Decorative log-scaled bars (not real data)</div>
+        <div class="frame">
+          <div class="frame-header"><div class="frame-dot red"></div><div class="frame-dot yellow"></div><div class="frame-dot green"></div></div>
+          <div class="frame-content">
+    ┌─────────────────────────────────────────────────────────────┐
+    │ [AS] aerospike-local                    ████░░░░░░  prod  │
+    │      127.0.0.1:13000              ██████░░░░░░             │
+    └─────────────────────────────────────────────────────────────┘
+    ┌─────────────────────────────────────────────────────────────┐
+    │ [RD] redis-local (stage)                ███░░░░░░░░  stage │
+    │      127.0.0.1:16379                ████░░░░░░░             │
+    └─────────────────────────────────────────────────────────────┘
+    Bars = log10(history) — misleading "live" signal
+          </div>
+        </div>
+        <div class="mockup-annotation">Bars animate on connect but show fiction, not reality</div>
+      </div>
+    </div>
+
+    <div class="mockup-card">
+      <div class="mockup-header">
+        <span class="mockup-badge badge-improved">Improved</span>
+        <span class="mockup-title">Connection Card</span>
+      </div>
+      <div class="mockup-body">
+        <div class="comparison-label">Real last latency + honest connected indicator</div>
+        <div class="frame">
+          <div class="frame-header"><div class="frame-dot red"></div><div class="frame-dot yellow"></div><div class="frame-dot green"></div></div>
+          <div class="frame-content">
+    ┌─────────────────────────────────────────────────────────────┐
+    │ [●] aerospike-local                    12ms  prod         │
+    │      127.0.0.1:13000 • connected                                 │
+    └─────────────────────────────────────────────────────────────┘
+    ┌─────────────────────────────────────────────────────────────┐
+    │ [●] redis-local (stage)                8ms   stage  ◀─ ⚠   │
+    │      127.0.0.1:16379 • connected  (stage = writes allowed)   │
+    └─────────────────────────────────────────────────────────────┘
+    Green dot = pooled client reachable. Stage badge = danger color (writes allowed).
+          </div>
+        </div>
+        <div class="mockup-annotation">Fetches real latency from /connection-status. Stage env gets danger badge per DESIGN.md.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. KEYBOARD SHORTCUTS HELP -->
+  <h2>4. New Feature — Keyboard Shortcuts Help (⌘/)</h2>
+  <div class="mockup-card" style="max-width: 700px;">
+    <div class="mockup-header">
+      <span class="mockup-badge badge-improved">New Feature</span>
+      <span class="mockup-title">Shortcuts Help Modal</span>
+    </div>
+    <div class="mockup-body">
+      <div class="comparison-label">Triggered by ⌘/ or ⌘? — discoverable from palette</div>
+      <div class="frame">
+        <div class="frame-header"><div class="frame-dot red"></div><div class="frame-dot yellow"></div><div class="frame-dot green"></div></div>
+        <div class="frame-content">
+    ┌────────────────────────────────────────────────────────────────┐
+    │ Keyboard Shortcuts                                    [✕] [⌘/] │
+    ├────────────────────────────────────────────────────────────────┤
+    │ GLOBAL                    │ COMPOSER                             │
+    │ ⌘K      Command palette   │ ⌘↵      Run query                   │
+    │ ⌘/      This help         │ Tab     Autocomplete                │
+    │ ⌘⇧K     Clear console     │ ⌘⇧F     Cycle format (JSON/Table)  │
+    ├───────────────────────────┼─────────────────────────────────────┤
+    │ PANELS                    │ RESULTS                              │
+    │ ⌘B      Toggle rail       │ ⌘C      Copy result                 │
+    │ ⌘⇧B     Toggle inspector  │ ⌘E      Expand result               │
+    │ ⌘H      History panel     │ ⌘R      Rerun query                 │
+    ├───────────────────────────┼─────────────────────────────────────┤
+    │ NAVIGATION                │ PALETTE                              │
+    │ ↑↓      Navigate lists    │ ↑↓      Navigate                    │
+    │ ↵       Select/Activate   │ ↵       Execute                     │
+    │ Esc     Close modal       │ Esc     Close                       │
+    └────────────────────────────────────────────────────────────────┘
+        </div>
+      </div>
+      <div class="mockup-annotation">Also accessible from Command Palette → Help group. Categorized, scannable, shows all modifiers.</div>
+    </div>
+  </div>
+
+  <!-- 5. REDIS FILTER PANEL -->
+  <h2>5. Redis Filter Panel — Native Filter Builder</h2>
+  <div class="mockup-grid">
+    <div class="mockup-card">
+      <div class="mockup-header">
+        <span class="mockup-badge badge-current">Current</span>
+        <span class="mockup-title">Filter Button (Redis)</span>
+      </div>
+      <div class="mockup-body">
+        <div class="comparison-label">Toast: "Redis filters are inline — add MATCH/COUNT to command"</div>
+        <div class="frame">
+          <div class="frame-header"><div class="frame-dot red"></div><div class="frame-dot yellow"></div><div class="frame-dot green"></div></div>
+          <div class="frame-content">
+    ┌────────────────────────────────────────┐
+    │ Composer:                              │
+    │ › GET user:42                          │
+    │                                        │
+    │ [Filters] button clicked → Toast:      │
+    │ "Redis filters are inline. Add MATCH  │
+    │ / COUNT modifiers directly to the     │
+    │ command."                              │
+    └────────────────────────────────────────┘
+    User must know Redis SCAN syntax manually.
+          </div>
+        </div>
+        <div class="mockup-annotation">No visual builder. High cognitive load for Redis users.</div>
+      </div>
+    </div>
+
+    <div class="mockup-card">
+      <div class="mockup-header">
+        <span class="mockup-badge badge-improved">Improved</span>
+        <span class="mockup-title">Redis Filter Panel</span>
+      </div>
+      <div class="mockup-body">
+        <div class="comparison-label">Visual builder for MATCH, COUNT, TYPE — generates SCAN command</div>
+        <div class="frame">
+          <div class="frame-header"><div class="frame-dot red"></div><div class="frame-dot yellow"></div><div class="frame-dot green"></div></div>
+          <div class="frame-content">
+    ┌────────────────────────────────────────────────────────┐
+    │ Expression builder                    [✕]              │
+    │ Native Redis filters, applied server-side              │
+    ├────────────────────────────────────────────────────────┤
+    │ [Condition ▼]  [MATCH pattern ▼]  [user:*          ▾] │
+    │ [Condition ▼]  [COUNT limit  ▼]   [100             ▾] │
+    │ [Condition ▼]  [TYPE filter  ▼]   [string          ▾] │
+    │                                                       │
+    │ Generated: SCAN 0 MATCH "user:*" COUNT 100 TYPE string│
+    ├────────────────────────────────────────────────────────┤
+    │ [Reset]                                    [Apply]    │
+    └────────────────────────────────────────────────────────┘
+          </div>
+        </div>
+        <div class="mockup-annotation">Same cond-row UI as Aerospike. Server executes SCAN with params. TYPE dropdown: string/hash/list/set/zset/stream.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LEGEND -->
+  <div class="legend" style="margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--line);">
+    <div class="legend-item"><div class="legend-dot badge-current" style="width:12px;height:12px;"></div> Current behavior</div>
+    <div class="legend-item"><div class="legend-dot badge-improved" style="width:12px;height:12px;"></div> Improved / New</div>
+    <div class="legend-item"><span style="color:var(--accent);">▸</span> All improvements use existing token system — no new CSS variables needed</div>
+    <div class="legend-item"><span style="color:var(--ok);">●</span> Green dot = real connected state (from /connection-status)</div>
+  </div>
+</body>
+</html>
