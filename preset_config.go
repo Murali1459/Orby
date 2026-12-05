@@ -27,7 +27,33 @@ type pythonIDEConfig struct {
 	PasswordHash string `json:"passwordHash"`
 }
 
+type pythonIDEPublic struct {
+	Enabled bool   `json:"enabled"`
+	Path    string `json:"path"`
+}
+
+func (config presetConfig) publicPythonIDE() pythonIDEPublic {
+	return pythonIDEPublic{Enabled: config.PythonIDE.Enabled, Path: config.PythonIDE.Path}
+}
+
+type adminUser struct {
+	ID           string `json:"id"`
+	Username     string `json:"username"`
+	PasswordHash string `json:"passwordHash"`
+	CreatedAt    string `json:"createdAt,omitempty"`
+	UpdatedAt    string `json:"updatedAt,omitempty"`
+}
+
+type adminUserView struct {
+	ID        string `json:"id"`
+	Username  string `json:"username"`
+	CreatedAt string `json:"createdAt,omitempty"`
+	UpdatedAt string `json:"updatedAt,omitempty"`
+}
+
 type presetConfigFile struct {
+	Version   int             `json:"version,omitempty"`
+	Admins    []adminUser     `json:"admins,omitempty"`
 	Profiles  []presetProfile `json:"profiles"`
 	PythonIDE pythonIDEConfig `json:"pythonIde"`
 }
@@ -66,13 +92,13 @@ func (config presetConfig) connectionByID(id string) (presetConnection, bool) {
 	return presetConnection{}, false
 }
 
-func loadPresetConfig(path string, knownTools map[string]bool) (presetConfig, error) {
+func loadPresetFile(path string, knownTools map[string]bool) (presetConfigFile, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return presetConfig{}, nil
+			return presetConfigFile{}, nil
 		}
-		return presetConfig{}, fmt.Errorf("load preset connections: %w", err)
+		return presetConfigFile{}, fmt.Errorf("load preset connections: %w", err)
 	}
 	defer file.Close()
 
@@ -81,19 +107,68 @@ func loadPresetConfig(path string, knownTools map[string]bool) (presetConfig, er
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&fileConfig); err != nil {
 		if errors.Is(err, io.EOF) {
-			return presetConfig{}, nil
+			return presetConfigFile{}, nil
 		}
-		return presetConfig{}, fmt.Errorf("load preset connections: %w", err)
+		return presetConfigFile{}, fmt.Errorf("load preset connections: %w", err)
+	}
+	if err := validateStateFile(&fileConfig, knownTools); err != nil {
+		return presetConfigFile{}, fmt.Errorf("load preset connections: %w", err)
+	}
+	return fileConfig, nil
+}
+
+func loadPresetConfig(path string, knownTools map[string]bool) (presetConfig, error) {
+	fileConfig, err := loadPresetFile(path, knownTools)
+	if err != nil {
+		return presetConfig{}, err
+	}
+	return presetConfig{Profiles: fileConfig.Profiles, PythonIDE: fileConfig.PythonIDE}, nil
+}
+
+func validateStateFile(fileConfig *presetConfigFile, knownTools map[string]bool) error {
+	if err := validateAdminUsers(fileConfig.Admins); err != nil {
+		return err
 	}
 	config := presetConfig{Profiles: fileConfig.Profiles, PythonIDE: fileConfig.PythonIDE}
-	if err := validatePresetConfig(&config, knownTools); err != nil {
-		return presetConfig{}, fmt.Errorf("load preset connections: %w", err)
+	if err := validatePresetConfigWithAdmins(&config, knownTools, len(fileConfig.Admins) > 0); err != nil {
+		return err
 	}
-	return config, nil
+	fileConfig.Profiles = config.Profiles
+	fileConfig.PythonIDE = config.PythonIDE
+	return nil
+}
+
+func validateAdminUsers(admins []adminUser) error {
+	ids := map[string]bool{}
+	usernames := map[string]bool{}
+	for index := range admins {
+		admin := &admins[index]
+		admin.ID = strings.TrimSpace(admin.ID)
+		admin.Username = strings.TrimSpace(admin.Username)
+		if admin.ID == "" || admin.Username == "" {
+			return fmt.Errorf("admin id and username are required")
+		}
+		if ids[admin.ID] {
+			return fmt.Errorf("duplicate admin id %q", admin.ID)
+		}
+		if usernames[admin.Username] {
+			return fmt.Errorf("duplicate admin username %q", admin.Username)
+		}
+		if _, err := bcrypt.Cost([]byte(admin.PasswordHash)); err != nil {
+			return fmt.Errorf("admin %q passwordHash must be a valid bcrypt hash", admin.Username)
+		}
+		ids[admin.ID] = true
+		usernames[admin.Username] = true
+	}
+	return nil
 }
 
 func validatePresetConfig(config *presetConfig, knownTools map[string]bool) error {
-	if err := validatePythonIDEConfig(&config.PythonIDE); err != nil {
+	return validatePresetConfigWithAdmins(config, knownTools, false)
+}
+
+func validatePresetConfigWithAdmins(config *presetConfig, knownTools map[string]bool, hasAdmins bool) error {
+	if err := validatePythonIDEConfigWithAdmins(&config.PythonIDE, hasAdmins); err != nil {
 		return err
 	}
 	profileIDs := map[string]bool{}
@@ -160,7 +235,7 @@ func validatePresetConfig(config *presetConfig, knownTools map[string]bool) erro
 	return nil
 }
 
-func validatePythonIDEConfig(config *pythonIDEConfig) error {
+func validatePythonIDEConfigWithAdmins(config *pythonIDEConfig, hasAdmins bool) error {
 	if !config.Enabled {
 		return nil
 	}
@@ -175,12 +250,16 @@ func validatePythonIDEConfig(config *pythonIDEConfig) error {
 	reserved := map[string]bool{
 		"/query": true, "/connect": true, "/disconnect": true,
 		"/connection-status": true, "/plugin-options": true, "/bootstrap": true,
+		"/events": true, "/admin": true,
 	}
-	if reserved[config.Path] || strings.HasPrefix(config.Path, "/static/") {
+	if reserved[config.Path] || strings.HasPrefix(config.Path, "/static/") || strings.HasPrefix(config.Path, "/admin/") || strings.HasPrefix(config.Path, "/experimental") {
 		return fmt.Errorf("python IDE path %q conflicts with an existing route", config.Path)
 	}
+	if config.Username == "" && config.PasswordHash == "" {
+		return nil
+	}
 	if config.Username == "" || config.PasswordHash == "" {
-		return fmt.Errorf("python IDE username and passwordHash are required when enabled")
+		return fmt.Errorf("python IDE username and passwordHash must both be set when configuring legacy credentials")
 	}
 	if _, err := bcrypt.Cost([]byte(config.PasswordHash)); err != nil {
 		return fmt.Errorf("python IDE passwordHash must be a valid bcrypt hash")

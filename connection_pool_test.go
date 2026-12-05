@@ -220,3 +220,54 @@ func TestConnectionPoolDoesNotCloseActiveConnection(t *testing.T) {
 	}
 	release()
 }
+
+func TestConnectionPoolEvictKeyEvictAllAndInFlightAbort(t *testing.T) {
+	pool := newConnectionPool(time.Minute)
+	defer pool.Close()
+
+	idleConn := &fakePooledConnection{}
+	busyConn := &fakePooledConnection{}
+	if err := pool.Connect("k-idle", "l1", func() (pluginapi.Connection, error) { return idleConn, nil }); err != nil {
+		t.Fatal(err)
+	}
+	_, releaseBusy, err := pool.Acquire("k-busy", "l2", func() (pluginapi.Connection, error) { return busyConn, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pool.EvictKey("k-idle")
+	if idleConn.closed.Load() != 1 {
+		t.Fatalf("EvictKey idle close count = %d, want 1", idleConn.closed.Load())
+	}
+
+	pool.EvictAll()
+	if busyConn.closed.Load() != 0 {
+		t.Fatal("EvictAll closed in-use connection before release")
+	}
+	releaseBusy()
+	if busyConn.closed.Load() != 1 {
+		t.Fatalf("EvictAll close count after release = %d, want 1", busyConn.closed.Load())
+	}
+
+	// Evicting an in-flight dial closes the stale connection instead of pooling it.
+	dialStarted := make(chan struct{})
+	dialRelease := make(chan struct{})
+	staleConn := &fakePooledConnection{}
+	connectErr := make(chan error, 1)
+	go func() {
+		connectErr <- pool.Connect("k-flight", "l3", func() (pluginapi.Connection, error) {
+			close(dialStarted)
+			<-dialRelease
+			return staleConn, nil
+		})
+	}()
+	<-dialStarted
+	pool.EvictKey("k-flight")
+	close(dialRelease)
+	if err := <-connectErr; err == nil {
+		t.Fatal("expected aborted in-flight connect to fail")
+	}
+	if staleConn.closed.Load() != 1 {
+		t.Fatalf("stale in-flight connection close count = %d, want 1", staleConn.closed.Load())
+	}
+}

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
@@ -27,19 +26,13 @@ import (
 )
 
 const (
-	maxPythonSourceBytes  = 128 << 10
-	maxPythonOutputBytes  = 1 << 20
-	maxBridgeBytes        = 2 << 20
+	maxPythonSourceBytes  = 10 << 20
+	maxPythonOutputBytes  = 64 << 20
 	pythonSessionCookie   = "orby_python_session"
 	pythonLogoutCookie    = "orby_python_logged_out"
 	pythonSessionBytes    = 32
 	pythonSessionLifetime = 12 * time.Hour
 )
-
-type pythonSessionStore struct {
-	mu       sync.Mutex
-	sessions map[[sha256.Size]byte]time.Time
-}
 
 type pythonConnectionView struct {
 	ID          string `json:"id"`
@@ -110,16 +103,17 @@ print(connections())
 var pythonLoginTemplate = template.Must(template.New("python-login").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sign in · Orby Python Workspace</title><link rel="icon" href="/static/icons/orby.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/experimental/tokens.css?v=2"><link rel="stylesheet" href="/static/python_ide.css?v=2"></head>
-<body class="python-login-body python-login-static-art"><main class="python-login-card"><a class="operator-brand" href="/" aria-label="Back to Orby workbench"><span class="brand-mark" aria-hidden="true"><img src="/static/icons/orby.svg" alt=""></span><span class="brand-copy"><strong>Orby</strong><small>query me maybe</small></span></a><div><p class="python-login-eyebrow">Python workspace</p><h1>Sign in</h1><p>Use your configured workspace credentials.</p></div>{{if .Error}}<p class="python-login-error" role="alert">{{.Error}}</p>{{end}}<form method="post" action="{{.LoginPath}}"><label>Username<input name="username" autocomplete="username" required autofocus></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button type="submit">Sign in</button></form></main></body></html>`))
+<body class="python-login-body python-login-static-art"><main class="python-login-card"><a class="operator-brand" href="/" aria-label="Back to Orby workbench"><span class="brand-mark" aria-hidden="true"><img src="/static/icons/orby.svg" alt=""></span><span class="brand-copy"><strong>Orby</strong><small>query me maybe</small></span></a><div><p class="python-login-eyebrow">Python workspace</p><h1>Sign in</h1><p>Use your configured workspace credentials.</p></div>{{if .Error}}<p class="python-login-error" role="alert">{{.Error}}</p>{{end}}<form method="post" action="{{.LoginPath}}">{{if .Next}}<input type="hidden" name="next" value="{{.Next}}">{{end}}<label>Username<input name="username" autocomplete="username" required autofocus></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button type="submit">Sign in</button></form></main></body></html>`))
 
 type pythonLoginData struct {
 	LoginPath string
 	Error     string
+	Next      string
 }
 
 func (server *server) pythonIDE(writer http.ResponseWriter, request *http.Request) {
 	setPythonSecurityHeaders(writer)
-	basePath := server.presets.PythonIDE.Path
+	basePath := server.currentPythonIDE().Path
 	switch request.URL.Path {
 	case basePath + "/logout":
 		server.pythonLogout(writer, request)
@@ -129,6 +123,16 @@ func (server *server) pythonIDE(writer http.ResponseWriter, request *http.Reques
 		return
 	}
 	rel := strings.TrimPrefix(request.URL.Path, basePath)
+	if !server.pythonAuthenticated(request) {
+		isHTMLPage := request.Method == http.MethodGet && (rel == "" || rel == "/" || rel == "/run")
+		if isHTMLPage {
+			next := sanitizeLocalRedirect(request.URL.RequestURI(), basePath)
+			server.renderPythonLogin(writer, http.StatusOK, "", next)
+			return
+		}
+		writeJSON(writer, http.StatusUnauthorized, pythonRunResponse{Error: "authentication required"})
+		return
+	}
 	switch {
 	case rel == "/scripts" || strings.HasPrefix(rel, "/scripts/"):
 		server.pythonScripts(writer, request, rel)
@@ -139,13 +143,8 @@ func (server *server) pythonIDE(writer http.ResponseWriter, request *http.Reques
 	case rel == "/run" && request.Method == http.MethodGet:
 		server.pythonRunnerPage(writer, request)
 		return
-	}
-	if !server.pythonAuthenticated(request) {
-		if request.Method == http.MethodGet {
-			server.renderPythonLogin(writer, http.StatusOK, "")
-			return
-		}
-		writeJSON(writer, http.StatusUnauthorized, pythonRunResponse{Error: "authentication required"})
+	case rel == "/run" && request.Method == http.MethodPost:
+		server.runSavedScriptRequest(writer, request)
 		return
 	}
 	switch request.Method {
@@ -167,55 +166,79 @@ func (server *server) pythonLogout(writer http.ResponseWriter, request *http.Req
 		return
 	}
 	if cookie, err := request.Cookie(pythonSessionCookie); err == nil {
-		server.pythonSessions.revoke(cookie.Value)
+		server.sessions.revoke(cookie.Value)
 	}
+	if cookie, err := request.Cookie(adminSessionCookie); err == nil {
+		server.sessions.revoke(cookie.Value)
+	}
+	server.setAdminCookie(writer, request, adminSessionCookie, "", -1)
 	server.setPythonCookie(writer, request, pythonSessionCookie, "", -1)
 	server.setPythonCookie(writer, request, pythonLogoutCookie, "1", 0)
-	http.Redirect(writer, request, server.presets.PythonIDE.Path, http.StatusSeeOther)
+	http.Redirect(writer, request, server.currentPythonIDE().Path, http.StatusSeeOther)
 }
 
 func (server *server) pythonLogin(writer http.ResponseWriter, request *http.Request) {
 	if !requireMethod(writer, request, http.MethodPost) {
 		return
 	}
+	basePath := server.currentPythonIDE().Path
 	request.Body = http.MaxBytesReader(writer, request.Body, 8<<10)
 	if err := request.ParseForm(); err != nil {
-		server.renderPythonLogin(writer, http.StatusBadRequest, "Unable to read those credentials.")
+		server.renderPythonLogin(writer, http.StatusBadRequest, "Unable to read those credentials.", basePath)
 		return
 	}
-	if !server.pythonCredentialsMatch(request.PostForm.Get("username"), request.PostForm.Get("password")) {
-		server.renderPythonLogin(writer, http.StatusUnauthorized, "Username or password is incorrect.")
+	nextTarget := sanitizeLocalRedirect(request.PostForm.Get("next"), basePath)
+	username := request.PostForm.Get("username")
+	password := request.PostForm.Get("password")
+	if !server.pythonCredentialsMatch(username, password) {
+		server.renderPythonLogin(writer, http.StatusUnauthorized, "Username or password is incorrect.", nextTarget)
 		return
 	}
-	session, err := server.pythonSessions.create(time.Now())
+	now := time.Now()
+	sessionAdmin := adminUserView{ID: "legacy-python", Username: username}
+	sessionHash := server.currentPythonIDE().PasswordHash
+	isAdminUser := false
+	if server.store != nil && server.store.HasAdmins() {
+		if admin, ok := server.store.VerifyAdmin(username, password); ok {
+			sessionAdmin = admin
+			sessionHash, _ = server.store.AdminPasswordHash(admin.ID)
+			isAdminUser = true
+		}
+	}
+	session, err := server.sessions.create(sessionAdmin, sessionHash, now)
 	if err != nil {
-		server.renderPythonLogin(writer, http.StatusInternalServerError, "Unable to create a secure session.")
+		server.renderPythonLogin(writer, http.StatusInternalServerError, "Unable to create a secure session.", nextTarget)
 		return
 	}
 	if previous, cookieErr := request.Cookie(pythonSessionCookie); cookieErr == nil && previous.Value != session {
-		server.pythonSessions.revoke(previous.Value)
+		server.sessions.revoke(previous.Value)
+	}
+	if isAdminUser {
+		if adminToken, err := server.sessions.create(sessionAdmin, sessionHash, now); err == nil {
+			server.setAdminCookie(writer, request, adminSessionCookie, adminToken, int(adminSessionLifetime/time.Second))
+		}
 	}
 	server.setPythonCookie(writer, request, pythonLogoutCookie, "", -1)
 	server.setPythonCookie(writer, request, pythonSessionCookie, session, int(pythonSessionLifetime/time.Second))
-	http.Redirect(writer, request, server.presets.PythonIDE.Path, http.StatusSeeOther)
+	http.Redirect(writer, request, nextTarget, http.StatusSeeOther)
 }
 
-func (server *server) renderPythonLogin(writer http.ResponseWriter, status int, message string) {
+func (server *server) renderPythonLogin(writer http.ResponseWriter, status int, message string, next string) {
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
 	writer.WriteHeader(status)
-	_ = pythonLoginTemplate.Execute(writer, pythonLoginData{LoginPath: server.presets.PythonIDE.Path + "/login", Error: message})
+	_ = pythonLoginTemplate.Execute(writer, pythonLoginData{LoginPath: server.currentPythonIDE().Path + "/login", Error: message, Next: next})
 }
 
 func (server *server) setPythonCookie(writer http.ResponseWriter, request *http.Request, name, value string, maxAge int) {
 	http.SetCookie(writer, &http.Cookie{
-		Name: name, Value: value, Path: server.presets.PythonIDE.Path,
+		Name: name, Value: value, Path: server.currentPythonIDE().Path,
 		HttpOnly: true, Secure: request.TLS != nil, SameSite: http.SameSiteStrictMode, MaxAge: maxAge,
 	})
 }
 
 func setPythonSecurityHeaders(writer http.ResponseWriter) {
 	writer.Header().Set("Cache-Control", "no-store")
-	writer.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+	writer.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 	writer.Header().Set("Referrer-Policy", "no-referrer")
 	writer.Header().Set("X-Content-Type-Options", "nosniff")
 	writer.Header().Set("X-Frame-Options", "DENY")
@@ -226,8 +249,19 @@ func (server *server) pythonAuthenticated(request *http.Request) bool {
 	if server.pythonLoggedOut(request) {
 		return false
 	}
+	if _, ok := server.authenticatedAdmin(request); ok {
+		return true
+	}
 	if cookie, err := request.Cookie(pythonSessionCookie); err == nil {
-		return server.pythonSessions.valid(cookie.Value, time.Now())
+		if sess, ok := server.sessions.lookup(cookie.Value, time.Now()); ok {
+			if server.store == nil || !server.store.HasAdmins() {
+				return true
+			}
+			currentHash, exists := server.store.AdminPasswordHash(sess.AdminID)
+			if exists && (sess.PasswordHash == "" || sess.PasswordHash == currentHash) {
+				return true
+			}
+		}
 	}
 	username, password, ok := request.BasicAuth()
 	if !ok {
@@ -242,69 +276,23 @@ func (server *server) pythonLoggedOut(request *http.Request) bool {
 }
 
 func (server *server) pythonCredentialsMatch(username, password string) bool {
-	config := server.presets.PythonIDE
+	if server.store != nil && server.store.HasAdmins() {
+		_, ok := server.store.VerifyAdmin(username, password)
+		return ok
+	}
+	config := server.currentPythonIDE()
+	if config.Username == "" || config.PasswordHash == "" {
+		return false
+	}
 	usernameHash, configuredUsernameHash := sha256.Sum256([]byte(username)), sha256.Sum256([]byte(config.Username))
 	userOK := subtle.ConstantTimeCompare(usernameHash[:], configuredUsernameHash[:]) == 1
 	passwordOK := bcrypt.CompareHashAndPassword([]byte(config.PasswordHash), []byte(password)) == nil
 	return userOK && passwordOK
 }
 
-func (sessions *pythonSessionStore) create(now time.Time) (string, error) {
-	raw := make([]byte, pythonSessionBytes)
-	if _, err := rand.Read(raw); err != nil {
-		return "", err
-	}
-	key := sha256.Sum256(raw)
-	sessions.mu.Lock()
-	defer sessions.mu.Unlock()
-	if sessions.sessions == nil {
-		sessions.sessions = make(map[[sha256.Size]byte]time.Time)
-	}
-	for existing, expiry := range sessions.sessions {
-		if !expiry.After(now) {
-			delete(sessions.sessions, existing)
-		}
-	}
-	sessions.sessions[key] = now.Add(pythonSessionLifetime)
-	return base64.RawURLEncoding.EncodeToString(raw), nil
-}
-
-func (sessions *pythonSessionStore) valid(token string, now time.Time) bool {
-	key, ok := pythonSessionKey(token)
-	if !ok {
-		return false
-	}
-	sessions.mu.Lock()
-	defer sessions.mu.Unlock()
-	expires, ok := sessions.sessions[key]
-	if !ok || !expires.After(now) {
-		delete(sessions.sessions, key)
-		return false
-	}
-	return true
-}
-
-func (sessions *pythonSessionStore) revoke(token string) {
-	key, ok := pythonSessionKey(token)
-	if !ok {
-		return
-	}
-	sessions.mu.Lock()
-	delete(sessions.sessions, key)
-	sessions.mu.Unlock()
-}
-
-func pythonSessionKey(token string) ([sha256.Size]byte, bool) {
-	raw, err := base64.RawURLEncoding.DecodeString(token)
-	if err != nil || len(raw) != pythonSessionBytes {
-		return [sha256.Size]byte{}, false
-	}
-	return sha256.Sum256(raw), true
-}
-
 func (server *server) pythonConnectionViews() []pythonConnectionView {
 	var views []pythonConnectionView
-	for _, profile := range server.presets.Profiles {
+	for _, profile := range server.currentPresets().Profiles {
 		for _, connection := range profile.Connections {
 			metadata := server.plugins[connection.Tool].Metadata()
 			views = append(views, pythonConnectionView{
@@ -335,22 +323,19 @@ func (server *server) runPythonRequest(writer http.ResponseWriter, request *http
 		writeJSON(writer, http.StatusBadRequest, pythonRunResponse{Error: "script cannot be empty"})
 		return
 	}
+	server.servePythonRun(writer, request, input.Script, input.Args)
+}
+
+func (server *server) servePythonRun(writer http.ResponseWriter, request *http.Request, source string, args map[string]any) {
 	// Script execution has no configured deadline. Clear the HTTP server's
 	// general response-write deadline for this request as well, otherwise a
 	// healthy long-running script would lose its response after 60 seconds.
 	_ = http.NewResponseController(writer).SetWriteDeadline(time.Time{})
-	select {
-	case server.pythonRuns <- struct{}{}:
-		defer func() { <-server.pythonRuns }()
-	default:
-		writeJSON(writer, http.StatusTooManyRequests, pythonRunResponse{Error: "too many Python scripts are already running"})
-		return
-	}
 	if strings.Contains(request.Header.Get("Accept"), "text/event-stream") {
-		server.streamPythonResult(writer, request, input.Script, input.Args)
+		server.streamPythonResult(writer, request, source, args)
 		return
 	}
-	result, status := server.executePython(request.Context(), input.Script, input.Args)
+	result, status := server.executePython(request.Context(), source, args)
 	writeJSON(writer, status, result)
 }
 
@@ -430,9 +415,9 @@ except Exception as _script_error:
 
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	command := exec.CommandContext(ctx, python, "-I", "-u", scriptPath)
+	command := exec.CommandContext(ctx, python, "-u", scriptPath)
 	command.Dir = temporary
-	command.Env = []string{"PATH=/usr/bin:/bin", "PYTHONIOENCODING=utf-8", "PYTHONUNBUFFERED=1"}
+	command.Env = append(os.Environ(), "PYTHONIOENCODING=utf-8", "PYTHONUNBUFFERED=1")
 	command.ExtraFiles = []*os.File{requestWriter, responseReader}
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	command.Cancel = func() error {
@@ -442,7 +427,12 @@ except Exception as _script_error:
 		return syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
 	}
 	command.WaitDelay = time.Second
-	output := &limitedBuffer{limit: maxPythonOutputBytes, onWrite: onOutput}
+	bufLimit := maxPythonOutputBytes
+	if onOutput != nil {
+		// SSE streams live chunks directly; retain only a 1 MiB tail check in RAM.
+		bufLimit = 1 << 20
+	}
+	output := &limitedBuffer{limit: bufLimit, onWrite: onOutput}
 	command.Stdout, command.Stderr = output, output
 	if err := command.Start(); err != nil {
 		return pythonRunResponse{Error: "unable to start Python: " + err.Error()}, http.StatusInternalServerError
@@ -469,7 +459,7 @@ except Exception as _script_error:
 }
 
 func (server *server) servePythonBridge(ctx context.Context, reader io.Reader, writer io.Writer) {
-	decoder := json.NewDecoder(io.LimitReader(reader, maxBridgeBytes))
+	decoder := json.NewDecoder(reader)
 	encoder := json.NewEncoder(writer)
 	for {
 		var request pythonBridgeRequest
@@ -546,7 +536,7 @@ func (server *server) runPresetForPython(ctx context.Context, bridge pythonBridg
 
 func (server *server) pythonPreset(identifier string) (presetConnection, bool) {
 	identifier = strings.TrimSpace(identifier)
-	for _, profile := range server.presets.Profiles {
+	for _, profile := range server.currentPresets().Profiles {
 		for _, connection := range profile.Connections {
 			if connection.ID == identifier || connection.Name == identifier {
 				return connection, true
@@ -567,17 +557,18 @@ type limitedBuffer struct {
 func (buffer *limitedBuffer) Write(value []byte) (int, error) {
 	buffer.mu.Lock()
 	defer buffer.mu.Unlock()
-	remaining := buffer.limit - len(buffer.data)
-	if remaining > 0 {
-		if remaining > len(value) {
-			remaining = len(value)
-		}
-		buffer.data = append(buffer.data, value[:remaining]...)
-		if buffer.onWrite != nil {
-			buffer.onWrite(string(value[:remaining]))
-		}
+	if buffer.onWrite != nil {
+		buffer.onWrite(string(value))
 	}
-	if remaining < len(value) {
+	remaining := buffer.limit - len(buffer.data)
+	if remaining < 0 {
+		remaining = 0
+	}
+	keep := min(remaining, len(value))
+	if keep > 0 {
+		buffer.data = append(buffer.data, value[:keep]...)
+	}
+	if buffer.onWrite == nil && keep < len(value) {
 		buffer.truncated = true
 	}
 	return len(value), nil
@@ -599,19 +590,10 @@ func pythonPrelude(connections []pythonConnectionView) string {
 	encoded, _ := json.Marshal(connections)
 	return `import json as _json
 import os as _os
-import resource as _resource
 import shlex as _shlex
 import sys as _sys
 import threading as _threading
 import types as _types
-
-_resource.setrlimit(_resource.RLIMIT_AS, (256 * 1024 * 1024, 256 * 1024 * 1024))
-_resource.setrlimit(_resource.RLIMIT_FSIZE, (10 * 1024 * 1024, 10 * 1024 * 1024))
-_resource.setrlimit(_resource.RLIMIT_NOFILE, (64, 64))
-try:
-    _resource.setrlimit(_resource.RLIMIT_NPROC, (16, 16))
-except (ValueError, OSError):
-    pass
 
 _CONNECTIONS = ` + string(encoded) + `
 _request_pipe = _os.fdopen(3, "w", encoding="utf-8", buffering=1)

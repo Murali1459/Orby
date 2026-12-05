@@ -22,6 +22,10 @@ func (Plugin) Metadata() plugins.Metadata {
 		{Value: "gt", Label: ">"}, {Value: "gte", Label: "≥"},
 		{Value: "lt", Label: "<"}, {Value: "lte", Label: "≤"},
 	}
+	stringOperators := append(append([]plugins.FilterOperator{}, comparisons...),
+		plugins.FilterOperator{Value: "like", Label: "like"},
+		plugins.FilterOperator{Value: "not_like", Label: "not like"},
+	)
 	equality := comparisons[:2]
 	return plugins.Metadata{
 		Name: "aerospike", Label: "Aerospike", Badge: "AS", ColorClass: "tool-aql", Icon: "/static/icons/aerospike.svg",
@@ -44,7 +48,7 @@ func (Plugin) Metadata() plugins.Metadata {
 			},
 			Expression: &plugins.ExpressionEditor{
 				Types: []plugins.ExpressionType{
-					{Value: "string", Label: "string", InputType: "text", Operators: comparisons},
+					{Value: "string", Label: "string", InputType: "text", Operators: stringOperators},
 					{Value: "integer", Label: "integer", InputType: "number", Operators: comparisons},
 					{Value: "float", Label: "float", InputType: "number", Operators: comparisons},
 					{Value: "boolean", Label: "boolean", InputType: "select", Operators: equality},

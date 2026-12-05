@@ -171,6 +171,19 @@ Profile IDs, connection IDs, and connection names must be unique. Connection IDs
 > [!CAUTION]
 > Preset connection data is delivered to the browser so the UI can display and select it. Store hosts and non-secret options only—never passwords, tokens, or other credentials.
 
+## Admin Console & Persistent Backups
+
+Visit `/admin` to manage administrators, Aerospike/Redis connections, Runner scripts, and full-app backups at runtime—changes take effect immediately in production without restarting Orby and live-sync to open `/experimental/` tabs.
+
+* **First-run setup**: If no admins exist, `/admin` redirects to `/admin/setup` to create the first admin account (or set `ORBY_ADMIN_USER` and `ORBY_ADMIN_PASSWORD` for headless deployments).
+* **Persistent directory (`ORBY_DATA_DIR`)**: Set `ORBY_DATA_DIR=/var/lib/orby` to keep `state.json`, `sessions.json`, and `python-scripts/` in one mountable directory. On first boot, Orby seeds `ORBY_DATA_DIR` from `CONNECTIONS_FILE` / `connections.json` and `./python-scripts/` if present.
+* **Full backup & restore**: Download a `.tar.gz` bundle (or passphrase-encrypted `.orby.enc`) containing admins, profiles, Aerospike/Redis connections, Python IDE settings, and all saved Runner scripts from `/admin`, or via CLI:
+
+```bash
+ORBY_DATA_DIR=/var/lib/orby ./orby backup --out orby-backup.tar.gz
+ORBY_DATA_DIR=/var/lib/orby ./orby restore --in orby-backup.tar.gz
+```
+
 ## Deployment and security
 
 > [!WARNING]

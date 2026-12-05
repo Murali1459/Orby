@@ -23,7 +23,7 @@ type pythonPortableConnection struct {
 
 func (server *server) pythonPortableConnections() string {
 	connections := make([]pythonPortableConnection, 0)
-	for _, profile := range server.presets.Profiles {
+	for _, profile := range server.currentPresets().Profiles {
 		for _, connection := range profile.Connections {
 			addresses, err := pluginapi.ParseSeeds(connection.Host, connection.Port, "connection")
 			if err != nil {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"html/template"
+	"maps"
+	"mime"
 	"net/http"
 	"os"
 	"os/exec"
@@ -18,7 +20,7 @@ var scriptIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 func scriptSlug(name string) string {
 	slug := strings.ToLower(strings.TrimSpace(name))
-	slug = regexp.MustCompile(`[^a-z0-9_-]+`).ReplaceAllString(slug, "-")
+	slug = slugNonAlnum.ReplaceAllString(slug, "-")
 	slug = strings.Trim(slug, "-_")
 	if len(slug) > 64 {
 		slug = slug[:64]
@@ -27,6 +29,9 @@ func scriptSlug(name string) string {
 }
 
 func (server *server) scriptsDir() (string, error) {
+	if server.store != nil {
+		return server.store.ScriptsDir()
+	}
 	wd, err := os.Getwd()
 	if err != nil {
 		return "", err
@@ -44,6 +49,22 @@ type savedScript struct {
 	Updated int64  `json:"updated"`
 }
 
+type pythonArgSpec struct {
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	Default     any    `json:"default"`
+	Help        string `json:"help,omitempty"`
+	Label       string `json:"label,omitempty"`
+	Placeholder string `json:"placeholder,omitempty"`
+	Required    bool   `json:"required,omitempty"`
+	Choices     []any  `json:"choices,omitempty"`
+}
+
+type pythonSavedRunRequest struct {
+	ScriptID string         `json:"scriptId"`
+	Args     map[string]any `json:"args,omitempty"`
+}
+
 func (server *server) pythonScripts(writer http.ResponseWriter, request *http.Request, rel string) {
 	dir, err := server.scriptsDir()
 	if err != nil {
@@ -53,6 +74,19 @@ func (server *server) pythonScripts(writer http.ResponseWriter, request *http.Re
 	if rel == "/scripts" {
 		switch request.Method {
 		case http.MethodGet:
+			if server.store != nil {
+				items, listErr := server.store.ListScripts()
+				if listErr != nil {
+					writeJSON(writer, http.StatusInternalServerError, pythonRunResponse{Error: "unable to list scripts"})
+					return
+				}
+				scripts := make([]savedScript, 0, len(items))
+				for _, item := range items {
+					scripts = append(scripts, savedScript{ID: item.ID, Name: item.Name, Updated: item.Updated})
+				}
+				writeJSON(writer, http.StatusOK, map[string]any{"scripts": scripts})
+				return
+			}
 			entries, err := os.ReadDir(dir)
 			if err != nil {
 				writeJSON(writer, http.StatusInternalServerError, pythonRunResponse{Error: "unable to list scripts"})
@@ -91,7 +125,14 @@ func (server *server) pythonScripts(writer http.ResponseWriter, request *http.Re
 				writeJSON(writer, http.StatusBadRequest, pythonRunResponse{Error: "a valid name and non-empty source are required"})
 				return
 			}
-			if err := os.WriteFile(filepath.Join(dir, id+".py"), []byte(input.Source), 0o600); err != nil {
+			if server.store != nil {
+				savedID, saveErr := server.store.SaveScript(input.Name, input.Source)
+				if saveErr != nil {
+					writeJSON(writer, http.StatusInternalServerError, pythonRunResponse{Error: "unable to save script"})
+					return
+				}
+				id = savedID
+			} else if err := writeFileAtomic(filepath.Join(dir, id+".py"), []byte(input.Source), 0o600); err != nil {
 				writeJSON(writer, http.StatusInternalServerError, pythonRunResponse{Error: "unable to save script"})
 				return
 			}
@@ -116,9 +157,15 @@ func (server *server) pythonScripts(writer http.ResponseWriter, request *http.Re
 			writeJSON(writer, http.StatusNotFound, pythonRunResponse{Error: "script not found"})
 			return
 		}
-		writeJSON(writer, http.StatusOK, map[string]any{"id": id, "source": string(source)})
+		args, _ := server.introspectArgs(request.Context(), string(source))
+		writeJSON(writer, http.StatusOK, map[string]any{"id": id, "name": id, "source": string(source), "args": args})
 	case http.MethodDelete:
-		if err := os.Remove(path); err != nil {
+		if server.store != nil {
+			if err := server.store.DeleteScript(id); err != nil {
+				writeJSON(writer, http.StatusNotFound, pythonRunResponse{Error: "script not found"})
+				return
+			}
+		} else if err := os.Remove(path); err != nil {
 			writeJSON(writer, http.StatusNotFound, pythonRunResponse{Error: "script not found"})
 			return
 		}
@@ -137,20 +184,103 @@ for node in tree.body:
         for target in node.targets:
             if isinstance(target, ast.Name) and target.id == "ARGS":
                 spec = ast.literal_eval(node.value)
+    elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == "ARGS" and node.value is not None:
+        spec = ast.literal_eval(node.value)
 out = []
 if isinstance(spec, dict):
     for name, value in spec.items():
         if isinstance(value, dict):
             default = value.get("default")
-            typ = value.get("type") or type(default).__name__
-            help_text = value.get("help", "")
+            choices = value.get("choices") or value.get("options") or []
+            if not isinstance(choices, list):
+                choices = []
+            typ = value.get("type")
+            if not typ:
+                if choices:
+                    typ = "select"
+                elif isinstance(default, (list, dict)):
+                    typ = "json"
+                elif default is None:
+                    typ = "str"
+                else:
+                    typ = type(default).__name__
+            item = {
+                "name": str(name),
+                "type": str(typ),
+                "default": default,
+                "help": str(value.get("help") or ""),
+                "label": str(value.get("label") or ""),
+                "placeholder": str(value.get("placeholder") or ""),
+                "required": bool(value.get("required", False)),
+            }
+            if choices:
+                item["choices"] = choices
+            out.append(item)
         else:
             default = value
-            typ = type(default).__name__
-            help_text = ""
-        out.append({"name": str(name), "type": typ, "default": default, "help": help_text})
+            if isinstance(default, (list, dict)):
+                typ = "json"
+            elif default is None:
+                typ = "str"
+            else:
+                typ = type(default).__name__
+            out.append({"name": str(name), "type": typ, "default": default, "help": ""})
+if not out:
+    seen = {}
+    for node in ast.walk(tree):
+        key = None
+        default = None
+        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id == "args":
+            if isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str):
+                key = node.slice.value
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "args"
+            and node.func.attr == "get"
+            and node.args
+            and isinstance(node.args[0], ast.Constant)
+            and isinstance(node.args[0].value, str)
+        ):
+            key = node.args[0].value
+            if len(node.args) > 1:
+                try:
+                    default = ast.literal_eval(node.args[1])
+                except Exception:
+                    default = None
+        if key and key not in seen:
+            if isinstance(default, (list, dict)):
+                typ = "json"
+            elif default is None:
+                typ = "str"
+            else:
+                typ = type(default).__name__
+            item = {"name": key, "type": typ, "default": default, "help": ""}
+            seen[key] = item
+            out.append(item)
 print(json.dumps(out))
 `
+
+func (server *server) introspectArgs(parent context.Context, source string) ([]pythonArgSpec, error) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		return []pythonArgSpec{}, err
+	}
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, python, "-I", "-u", "-c", pythonArgsIntrospector)
+	command.Stdin = strings.NewReader(source)
+	output, err := command.Output()
+	if err != nil {
+		return []pythonArgSpec{}, err
+	}
+	var args []pythonArgSpec
+	if err := json.Unmarshal(output, &args); err != nil || args == nil {
+		return []pythonArgSpec{}, err
+	}
+	return args, nil
+}
 
 func (server *server) pythonArgs(writer http.ResponseWriter, request *http.Request) {
 	request.Body = http.MaxBytesReader(writer, request.Body, maxPythonSourceBytes)
@@ -161,42 +291,233 @@ func (server *server) pythonArgs(writer http.ResponseWriter, request *http.Reque
 		writeJSON(writer, http.StatusBadRequest, pythonRunResponse{Error: "invalid request"})
 		return
 	}
-	python, err := exec.LookPath("python3")
-	if err != nil {
+	if _, err := exec.LookPath("python3"); err != nil {
 		writeJSON(writer, http.StatusServiceUnavailable, pythonRunResponse{Error: "python3 is not installed on the Orby server"})
 		return
 	}
-	ctx, cancel := context.WithTimeout(request.Context(), 10*time.Second)
-	defer cancel()
-	command := exec.CommandContext(ctx, python, "-I", "-u", "-c", pythonArgsIntrospector)
-	command.Stdin = strings.NewReader(input.Script)
-	output, err := command.Output()
+	args, err := server.introspectArgs(request.Context(), input.Script)
 	if err != nil {
-		writeJSON(writer, http.StatusOK, map[string]any{"args": []any{}, "error": "no ARGS declaration found"})
+		writeJSON(writer, http.StatusOK, map[string]any{"args": []pythonArgSpec{}, "error": "no ARGS declaration found"})
 		return
 	}
-	var args []any
-	if json.Unmarshal(output, &args) != nil {
-		args = []any{}
-	}
 	writeJSON(writer, http.StatusOK, map[string]any{"args": args})
+}
+
+func (server *server) runSavedScriptRequest(writer http.ResponseWriter, request *http.Request) {
+	mediaType, _, err := mime.ParseMediaType(request.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		writeJSON(writer, http.StatusUnsupportedMediaType, pythonRunResponse{Error: "Content-Type must be application/json"})
+		return
+	}
+	request.Body = http.MaxBytesReader(writer, request.Body, maxPythonSourceBytes)
+	decoder := json.NewDecoder(request.Body)
+	decoder.DisallowUnknownFields()
+	var input pythonSavedRunRequest
+	if err := decoder.Decode(&input); err != nil {
+		writeJSON(writer, http.StatusBadRequest, pythonRunResponse{Error: "invalid request: " + err.Error()})
+		return
+	}
+	if !scriptIDPattern.MatchString(input.ScriptID) {
+		writeJSON(writer, http.StatusBadRequest, pythonRunResponse{Error: "invalid script id"})
+		return
+	}
+	dir, err := server.scriptsDir()
+	if err != nil {
+		writeJSON(writer, http.StatusInternalServerError, pythonRunResponse{Error: "unable to open scripts directory"})
+		return
+	}
+	sourceBytes, err := os.ReadFile(filepath.Join(dir, input.ScriptID+".py"))
+	if err != nil {
+		writeJSON(writer, http.StatusNotFound, pythonRunResponse{Error: "script not found"})
+		return
+	}
+	source := string(sourceBytes)
+	resolvedArgs := maps.Clone(input.Args)
+	if resolvedArgs == nil {
+		resolvedArgs = map[string]any{}
+	}
+	if specs, err := server.introspectArgs(request.Context(), source); err == nil {
+		for _, spec := range specs {
+			val, exists := resolvedArgs[spec.Name]
+			if !exists && spec.Default != nil {
+				resolvedArgs[spec.Name] = spec.Default
+				val = spec.Default
+				exists = true
+			}
+			if spec.Required && (!exists || val == nil || strings.TrimSpace(asString(val)) == "") {
+				writeJSON(writer, http.StatusBadRequest, pythonRunResponse{Error: "missing required argument: " + spec.Name})
+				return
+			}
+		}
+	}
+	server.servePythonRun(writer, request, source, resolvedArgs)
+}
+
+func asString(v any) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	default:
+		b, err := json.Marshal(x)
+		if err != nil {
+			return ""
+		}
+		return string(b)
+	}
 }
 
 func (server *server) pythonRunnerPage(writer http.ResponseWriter, request *http.Request) {
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := pythonRunnerTemplate.Execute(writer, map[string]any{
-		"BasePath": server.presets.PythonIDE.Path,
-		"LogoutPath": server.presets.PythonIDE.Path + "/logout",
+		"BasePath": server.currentPythonIDE().Path,
 	}); err != nil {
 		http.Error(writer, "unable to render runner", http.StatusInternalServerError)
 	}
 }
 
 var pythonRunnerTemplate = template.Must(template.New("python-runner").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Orby Script Runner</title><link rel="icon" href="/static/icons/orby.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/experimental/tokens.css?v=2"><link rel="stylesheet" href="/static/python_ide.css?v=2"><link rel="stylesheet" href="/static/python_runner.css?v=2"></head>
-<body class="runner-body"><header class="python-topbar"><a class="operator-brand" href="{{.BasePath}}" aria-label="Back to editor"><span class="brand-mark" aria-hidden="true"><img src="/static/icons/orby.svg" alt=""></span><span class="brand-copy"><strong>Orby</strong><small>script runner</small></span></a><span class="python-context">Run saved scripts</span><div class="python-runtime"><span id="run-state" data-state="idle"><span class="status-dot"></span><span id="run-state-text">Ready</span></span><button id="theme-toggle" class="python-theme" type="button" aria-label="Switch theme"><span class="theme-moon">☾</span><span class="theme-sun">☀</span></button><a class="python-logout" href="{{.BasePath}}">Editor</a></div></header>
-<main class="runner-workspace"><section class="pane runner-form-pane"><div class="pane-label"><span>Script</span><small>ARGS</small></div><div class="runner-controls"><div class="runner-scripts"><label class="preset-search"><input id="script-filter" type="search" placeholder="Filter scripts…" autocomplete="off" aria-label="Filter scripts"></label><div id="script-list" class="preset-list"></div></div><div id="args-form" class="runner-args"></div><button id="run" type="button">Run</button></div><pre id="script-preview" class="runner-preview"></pre></section><section class="pane output-pane"><div class="pane-label"><span>Live output</span><small>SSE</small></div><pre id="output" data-state="idle">Ready.</pre></section></main>
-<script src="/static/python_runner.js?v=2"></script></body></html>`))
+<html lang="en" data-theme="void">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="orby-base" content="{{.BasePath}}">
+  <title>Orby Script Runner</title>
+  <link rel="icon" href="/static/icons/orby.svg" type="image/svg+xml">
+  <script src="/static/experimental/init.js"></script>
+  <link rel="stylesheet" href="/static/experimental/tokens.css?v=2">
+  <link rel="stylesheet" href="/static/python_runner.css?v=3">
+</head>
+<body class="runner-body">
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4.5 4.5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5 18.5 12 8 18.5Z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.7M20 4v7h-7"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.8 6.8 0 0 0 9.7 9.7Z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 9-4 3 4 3M16 9l4 3-4 3M13 6l-2 12"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  </svg>
+
+  <div class="runner-shell">
+    <header class="topbar runner-topbar">
+      <div class="topbar-left">
+        <a class="brand" href="/experimental/" aria-label="Back to Orby query workbench">
+          <span class="brand-orb" aria-hidden="true">
+            <img src="/static/icons/orby.svg" alt="">
+          </span>
+          <span class="brand-type">
+            <span class="brand-word">Orby</span>
+            <span class="brand-sub">Script Runner</span>
+          </span>
+        </a>
+        <span class="runner-pill" id="active-script-pill" hidden></span>
+      </div>
+      <div class="topbar-right">
+        <span class="status-chip" id="run-state" data-state="idle">
+          <span class="dot"></span>
+          <span id="run-state-text">Ready</span>
+          <span class="runner-elapsed" id="run-elapsed" hidden>0.0s</span>
+        </span>
+        <button type="button" class="icon-btn" id="theme-toggle" aria-label="Switch theme" title="Switch theme">
+          <svg class="i theme-moon"><use href="#i-moon"/></svg>
+          <svg class="i theme-sun"><use href="#i-sun"/></svg>
+        </button>
+        <a class="ghost-btn" href="/experimental/" title="Return to query workbench">
+          <svg class="i runner-back-arrow"><use href="#i-arrow"/></svg>
+          <span>Workbench</span>
+        </a>
+      </div>
+    </header>
+
+    <main class="runner-workspace">
+      <aside class="runner-rail" aria-label="Saved scripts">
+        <div class="runner-pane-head">
+          <div class="runner-pane-title">
+            <span class="eyebrow">Library</span>
+            <h2>Saved scripts</h2>
+          </div>
+          <div class="runner-head-actions">
+            <span class="tab-badge" id="script-count">0</span>
+            <button type="button" class="icon-btn" id="refresh-scripts" aria-label="Refresh scripts" title="Refresh scripts">
+              <svg class="i"><use href="#i-refresh"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="runner-search-wrap">
+          <label class="search-field">
+            <svg class="i"><use href="#i-search"/></svg>
+            <input id="script-filter" type="search" placeholder="Filter scripts…" autocomplete="off" spellcheck="false" aria-label="Filter scripts">
+          </label>
+        </div>
+        <div id="script-list" class="runner-script-list"></div>
+      </aside>
+
+      <section class="runner-config-pane" aria-label="Script parameters">
+        <div class="runner-pane-head">
+          <div class="runner-pane-title">
+            <span class="eyebrow">Parameters</span>
+            <h2 id="selected-script-name">Select a script</h2>
+          </div>
+          <div class="runner-head-actions">
+            <button type="button" class="ghost-btn" id="reset-args" hidden>Reset</button>
+            <button type="button" class="ghost-btn" id="toggle-source" aria-expanded="false" hidden>
+              <svg class="i"><use href="#i-code"/></svg>
+              <span>Source</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="script-source-wrap" class="runner-source-wrap" hidden>
+          <pre id="script-preview" class="runner-preview"></pre>
+        </div>
+
+        <form id="args-form" class="runner-form" novalidate>
+          <div id="args-fields" class="runner-args">
+            <div class="runner-empty">Pick a saved script on the left to load its arguments.</div>
+          </div>
+        </form>
+
+        <footer class="runner-form-foot">
+          <span class="runner-hint">Streamed live over SSE · <kbd>⌘</kbd><kbd>↵</kbd> run</span>
+          <button id="run" type="button" class="runner-run-btn" disabled>
+            <span class="runner-run-orb" aria-hidden="true">
+              <svg class="i run-play"><use href="#i-play"/></svg>
+              <svg class="i run-stop"><use href="#i-stop"/></svg>
+            </span>
+            <span id="run-label">Run script</span>
+          </button>
+        </footer>
+      </section>
+
+      <section class="runner-output-pane" aria-label="Live output">
+        <div class="runner-pane-head">
+          <div class="runner-pane-title">
+            <span class="eyebrow">Stream</span>
+            <h2>Live output <span class="sse-badge">SSE</span></h2>
+          </div>
+          <div class="runner-head-actions">
+            <span class="runner-out-meta" id="output-stats">0 lines</span>
+            <button type="button" class="ghost-btn" id="copy-output" aria-label="Copy output" title="Copy output" disabled>
+              <svg class="i"><use href="#i-copy"/></svg>
+              <span>Copy</span>
+            </button>
+            <button type="button" class="icon-btn" id="clear-output" aria-label="Clear output" title="Clear output" disabled>
+              <svg class="i"><use href="#i-trash"/></svg>
+            </button>
+          </div>
+        </div>
+        <pre id="output" class="runner-output" data-state="idle">Select a saved script and click Run.</pre>
+        <div id="output-notice" class="runner-notice" hidden></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/python_runner.js?v=3"></script>
+</body>
+</html>`))
 

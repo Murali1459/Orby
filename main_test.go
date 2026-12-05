@@ -899,12 +899,12 @@ func TestBootstrapExposesToolsAndPresetsWithoutIDECredentials(t *testing.T) {
 	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("bootstrap = %d %q", response.Code, response.Header().Get("Content-Type"))
 	}
-	for _, expected := range []string{`"tools":[`, `"name":"aerospike"`, `"profiles":[`, `"preset:aerospike-local"`} {
+	for _, expected := range []string{`"tools":[`, `"name":"aerospike"`, `"profiles":[`, `"preset:aerospike-local"`, `"pythonIde":{"enabled":true,"path":"/python"}`} {
 		if !strings.Contains(body, expected) {
 			t.Fatalf("bootstrap is missing %q: %s", expected, body)
 		}
 	}
-	if strings.Contains(body, "passwordHash") || strings.Contains(body, "pythonIde") {
+	if strings.Contains(body, "passwordHash") || strings.Contains(body, `"username"`) {
 		t.Fatalf("bootstrap leaked Python IDE credentials: %s", body)
 	}
 }
@@ -1185,6 +1185,7 @@ func TestQueryCannotEscalatePresetEnvironmentViaFormOverride(t *testing.T) {
 	server := mustServer(t)
 	plugin := &fakePlugin{}
 	server.plugins = map[string]pluginapi.Plugin{"fake": plugin}
+	server.store = nil
 	server.presets = presetConfig{Profiles: []presetProfile{{ID: "local", Label: "Local", Connections: []presetConnection{
 		{ID: "preset:prod-fake", Name: "prod-fake", Tool: "fake", Host: "database.internal", Port: "3000", Mode: "single", Environment: "prod", Fields: map[string]string{}},
 	}}}}

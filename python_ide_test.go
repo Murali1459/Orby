@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -33,7 +36,6 @@ func pythonTestServer(t *testing.T) *server {
 		},
 		plugins:     map[string]pluginapi.Plugin{"fake": &pythonFakePlugin{}},
 		connections: pool,
-		pythonRuns:  make(chan struct{}, 2),
 	}
 }
 
@@ -235,13 +237,15 @@ func TestPythonIDELogoutEndsAccessAndPasswordLoginRestoresIt(t *testing.T) {
 		t.Fatalf("independent session was revoked = %d %s", independentResponse.Code, independentResponse.Body.String())
 	}
 
-	key, ok := pythonSessionKey(independentSessionCookie.Value)
+	key, ok := sessionTokenKey(independentSessionCookie.Value)
 	if !ok {
 		t.Fatal("second session token is malformed")
 	}
-	server.pythonSessions.mu.Lock()
-	server.pythonSessions.sessions[key] = time.Now().Add(-time.Minute)
-	server.pythonSessions.mu.Unlock()
+	server.sessions.mu.Lock()
+	entry := server.sessions.sessions[key]
+	entry.ExpiresAt = time.Now().Add(-time.Minute)
+	server.sessions.sessions[key] = entry
+	server.sessions.mu.Unlock()
 	expiredRequest := httptest.NewRequest(http.MethodGet, "/hidden-python", nil)
 	expiredRequest.AddCookie(independentSessionCookie)
 	expiredResponse := httptest.NewRecorder()
@@ -394,5 +398,250 @@ func TestExecutePythonInjectsArgs(t *testing.T) {
 	}
 	if strings.TrimSpace(result.Output) != "orby 2" {
 		t.Fatalf("output = %q", result.Output)
+	}
+}
+
+func TestPythonRunnerPageAndSavedScriptArgs(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is not installed")
+	}
+	t.Chdir(t.TempDir())
+	server := pythonTestServer(t)
+
+	dir, err := server.scriptsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := "ARGS = {\n  'name': {'default': 'world', 'type': 'str', 'help': 'target'},\n  'env': {'choices': ['prod', 'stage'], 'default': 'stage'},\n  'dry': False,\n  'token': {'type': 'str', 'required': True},\n}\nprint(args)\n"
+	if err := os.WriteFile(filepath.Join(dir, "demo.py"), []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	unauthPageResp := httptest.NewRecorder()
+	server.ServeHTTP(unauthPageResp, httptest.NewRequest(http.MethodGet, "/hidden-python/run", nil))
+	if unauthPageResp.Code != http.StatusOK || !strings.Contains(unauthPageResp.Body.String(), "<h1>Sign in</h1>") {
+		t.Fatalf("unauthenticated runner page = %d %s", unauthPageResp.Code, unauthPageResp.Body.String())
+	}
+
+	pageReq := httptest.NewRequest(http.MethodGet, "/hidden-python/run", nil)
+	pageReq.SetBasicAuth("operator", "secret")
+	pageResp := httptest.NewRecorder()
+	server.ServeHTTP(pageResp, pageReq)
+	if pageResp.Code != http.StatusOK {
+		t.Fatalf("runner page = %d %s", pageResp.Code, pageResp.Body.String())
+	}
+	for _, expected := range []string{`name="orby-base" content="/hidden-python"`, `id="args-form"`, `id="script-list"`, `id="output"`, `/static/python_runner.js`} {
+		if !strings.Contains(pageResp.Body.String(), expected) {
+			t.Fatalf("runner page missing %q", expected)
+		}
+	}
+
+	listReq := httptest.NewRequest(http.MethodGet, "/hidden-python/scripts", nil)
+	listReq.SetBasicAuth("operator", "secret")
+	listResp := httptest.NewRecorder()
+	server.ServeHTTP(listResp, listReq)
+	if listResp.Code != http.StatusOK || !strings.Contains(listResp.Body.String(), `"demo"`) {
+		t.Fatalf("scripts list = %d %s", listResp.Code, listResp.Body.String())
+	}
+
+	getReq := httptest.NewRequest(http.MethodGet, "/hidden-python/scripts/demo", nil)
+	getReq.SetBasicAuth("operator", "secret")
+	getResp := httptest.NewRecorder()
+	server.ServeHTTP(getResp, getReq)
+	if getResp.Code != http.StatusOK {
+		t.Fatalf("get script = %d %s", getResp.Code, getResp.Body.String())
+	}
+	var payload struct {
+		ID   string          `json:"id"`
+		Args []pythonArgSpec `json:"args"`
+	}
+	if err := json.Unmarshal(getResp.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.ID != "demo" || len(payload.Args) != 4 {
+		t.Fatalf("payload = %#v", payload)
+	}
+	if payload.Args[1].Name != "env" || payload.Args[1].Type != "select" || len(payload.Args[1].Choices) != 2 {
+		t.Fatalf("select arg = %#v", payload.Args[1])
+	}
+	if payload.Args[2].Name != "dry" || payload.Args[2].Type != "bool" || !payload.Args[3].Required {
+		t.Fatalf("bool/required args = %#v", payload.Args)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "implicit.py"), []byte("target = args['target']\nretries = args.get('retries', 3)\nprint(target, retries)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	implicitReq := httptest.NewRequest(http.MethodGet, "/hidden-python/scripts/implicit", nil)
+	implicitReq.SetBasicAuth("operator", "secret")
+	implicitResp := httptest.NewRecorder()
+	server.ServeHTTP(implicitResp, implicitReq)
+	if implicitResp.Code != http.StatusOK {
+		t.Fatalf("implicit get = %d %s", implicitResp.Code, implicitResp.Body.String())
+	}
+	var implicitPayload struct {
+		Args []pythonArgSpec `json:"args"`
+	}
+	if err := json.Unmarshal(implicitResp.Body.Bytes(), &implicitPayload); err != nil {
+		t.Fatal(err)
+	}
+	if len(implicitPayload.Args) != 2 || implicitPayload.Args[0].Name != "target" || implicitPayload.Args[1].Name != "retries" || implicitPayload.Args[1].Type != "int" {
+		t.Fatalf("implicit args = %#v", implicitPayload.Args)
+	}
+}
+
+func TestPythonRunnerExecutesSavedScriptViaSSEWithArgs(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is not installed")
+	}
+	t.Chdir(t.TempDir())
+	server := pythonTestServer(t)
+
+	dir, err := server.scriptsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := "ARGS = {\n  'name': {'default': 'world', 'type': 'str'},\n  'times': {'default': 1, 'type': 'int'},\n  'mode': {'choices': ['fast', 'safe'], 'default': 'safe'},\n}\nfor i in range(args['times']):\n    print(f\"hello {args['name']} {i+1} {args['mode']}\")\n"
+	if err := os.WriteFile(filepath.Join(dir, "greeter.py"), []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/hidden-python/run", strings.NewReader(`{"scriptId":"greeter","args":{"name":"orby","times":2}}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "text/event-stream")
+	req.SetBasicAuth("operator", "secret")
+	resp := &pythonDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	server.ServeHTTP(resp, req)
+	if resp.Code != http.StatusOK || !strings.HasPrefix(resp.Header().Get("Content-Type"), "text/event-stream") {
+		t.Fatalf("runner SSE = %d headers=%v body=%s", resp.Code, resp.Header(), resp.Body.String())
+	}
+	if !resp.writeDeadlineCleared {
+		t.Fatal("runner SSE request retained write deadline")
+	}
+	body := resp.Body.String()
+	for _, expected := range []string{"event: start", "event: output", "event: done", `"ok":true`} {
+		if !strings.Contains(body, expected) {
+			t.Fatalf("SSE stream missing %q: %s", expected, body)
+		}
+	}
+	var streamed []byte
+	for line := range strings.SplitSeq(body, "\n") {
+		if !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+		var chunkPayload struct {
+			ChunkBase64 string `json:"chunkBase64"`
+		}
+		if json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &chunkPayload) == nil && chunkPayload.ChunkBase64 != "" {
+			chunk, err := base64.StdEncoding.DecodeString(chunkPayload.ChunkBase64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			streamed = append(streamed, chunk...)
+		}
+	}
+	want := "hello orby 1 safe\nhello orby 2 safe\n"
+	if string(streamed) != want {
+		t.Fatalf("streamed = %q, want %q", streamed, want)
+	}
+}
+
+func TestPythonRunnerValidationRejectsInvalidRequests(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is not installed")
+	}
+	t.Chdir(t.TempDir())
+	server := pythonTestServer(t)
+
+	dir, err := server.scriptsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "req.py"), []byte("ARGS = {'api_key': {'type': 'str', 'required': True}}\nprint(args['api_key'])\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	unauthPost := httptest.NewRequest(http.MethodPost, "/hidden-python/run", strings.NewReader(`{"scriptId":"req","args":{"api_key":"x"}}`))
+	unauthPost.Header.Set("Content-Type", "application/json")
+	unauthResp := httptest.NewRecorder()
+	server.ServeHTTP(unauthResp, unauthPost)
+	if unauthResp.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated run POST = %d", unauthResp.Code)
+	}
+
+	badID := httptest.NewRequest(http.MethodPost, "/hidden-python/run", strings.NewReader(`{"scriptId":"../etc/passwd"}`))
+	badID.Header.Set("Content-Type", "application/json")
+	badID.SetBasicAuth("operator", "secret")
+	badIDResp := httptest.NewRecorder()
+	server.ServeHTTP(badIDResp, badID)
+	if badIDResp.Code != http.StatusBadRequest {
+		t.Fatalf("bad scriptId = %d", badIDResp.Code)
+	}
+
+	rawScript := httptest.NewRequest(http.MethodPost, "/hidden-python/run", strings.NewReader(`{"script":"print(1)"}`))
+	rawScript.Header.Set("Content-Type", "application/json")
+	rawScript.SetBasicAuth("operator", "secret")
+	rawResp := httptest.NewRecorder()
+	server.ServeHTTP(rawResp, rawScript)
+	if rawResp.Code != http.StatusBadRequest {
+		t.Fatalf("arbitrary script field = %d", rawResp.Code)
+	}
+
+	missingScript := httptest.NewRequest(http.MethodPost, "/hidden-python/run", strings.NewReader(`{"scriptId":"nope"}`))
+	missingScript.Header.Set("Content-Type", "application/json")
+	missingScript.SetBasicAuth("operator", "secret")
+	missingResp := httptest.NewRecorder()
+	server.ServeHTTP(missingResp, missingScript)
+	if missingResp.Code != http.StatusNotFound {
+		t.Fatalf("missing script = %d", missingResp.Code)
+	}
+
+	missingArg := httptest.NewRequest(http.MethodPost, "/hidden-python/run", strings.NewReader(`{"scriptId":"req","args":{}}`))
+	missingArg.Header.Set("Content-Type", "application/json")
+	missingArg.SetBasicAuth("operator", "secret")
+	missingArgResp := httptest.NewRecorder()
+	server.ServeHTTP(missingArgResp, missingArg)
+	if missingArgResp.Code != http.StatusBadRequest || !strings.Contains(missingArgResp.Body.String(), "api_key") {
+		t.Fatalf("missing required arg = %d %s", missingArgResp.Code, missingArgResp.Body.String())
+	}
+}
+
+func TestPythonIDEAllowsConcurrentRunsAndLargeSSEOutput(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is not installed")
+	}
+	server := pythonTestServer(t)
+
+	// Run 4 scripts simultaneously (previous limit was 2).
+	var wg sync.WaitGroup
+	errs := make(chan int, 4)
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			req := httptest.NewRequest(http.MethodPost, "/hidden-python", strings.NewReader(`{"script":"import time; time.sleep(0.05); print('ok')"}`))
+			req.Header.Set("Content-Type", "application/json")
+			req.SetBasicAuth("operator", "secret")
+			resp := &pythonDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+			server.ServeHTTP(resp, req)
+			if resp.Code != http.StatusOK {
+				errs <- resp.Code
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for code := range errs {
+		t.Fatalf("concurrent run returned %d, want 200", code)
+	}
+
+	// Stream > 1.2 MiB over SSE without truncation.
+	req := httptest.NewRequest(http.MethodPost, "/hidden-python", strings.NewReader(`{"script":"print('x' * 1300000)"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "text/event-stream")
+	req.SetBasicAuth("operator", "secret")
+	resp := &pythonDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	server.ServeHTTP(resp, req)
+	if resp.Code != http.StatusOK || !strings.Contains(resp.Body.String(), `"truncated":false`) {
+		t.Fatalf("large SSE response = %d truncated check failed", resp.Code)
 	}
 }

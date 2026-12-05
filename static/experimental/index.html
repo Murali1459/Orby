@@ -6,6 +6,7 @@
   <title>Orby — Experimental UI</title>
   <meta name="description" content="Experimental Observatory interface for the Orby read-only database workbench.">
   <link rel="icon" href="/static/icons/orby.svg" type="image/svg+xml">
+  <script src="init.js"></script>
   <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="console.css">
   <link rel="stylesheet" href="panels.css">
@@ -13,7 +14,6 @@
 <body>
   <svg class="sprite" aria-hidden="true" focusable="false">
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4.5 4.5"/></symbol>
-    <symbol id="i-command" viewBox="0 0 24 24"><path d="M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3Z"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5 18.5 12 8 18.5Z" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/></symbol>
@@ -23,10 +23,8 @@
     <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
     <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></symbol>
     <symbol id="i-braces" viewBox="0 0 24 24"><path d="M8 4H7a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2 2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h1M16 4h1a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-1"/></symbol>
-    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
     <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
     <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.8 6.8 0 0 0 9.7 9.7Z"/></symbol>
-    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l2.5 7L14 5l2.5 7H21"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></symbol>
     <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5Z"/><path d="M8 3v6h8V3M8 15h8v6H8z"/></symbol>
@@ -38,18 +36,14 @@
     <symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></symbol>
     <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></symbol>
     <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 9-12h-6Z"/></symbol>
-    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
     <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
     <symbol id="i-panel-left" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
     <symbol id="i-panel-right" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
-    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.6 2.6 0 0 1 5 .8c0 1.8-2.5 2.2-2.5 4"/><circle cx="12" cy="17.2" r=".7" fill="currentColor" stroke="none"/></symbol>
   </svg>
 
   <div class="ambient" aria-hidden="true">
-    <div class="aurora aurora-one"></div>
-    <div class="aurora aurora-two"></div>
-    <div class="aurora aurora-three"></div>
     <div class="starfield"></div>
     <div class="grain"></div>
   </div>
@@ -57,7 +51,7 @@
   <div class="app">
     <header class="topbar">
       <div class="topbar-left">
-        <button type="button" class="icon-btn rail-toggle" id="rail-toggle" aria-label="Toggle connections rail" title="Toggle connections rail">
+        <button type="button" class="icon-btn rail-toggle" id="rail-toggle" aria-label="Hide connections rail" title="Toggle connections rail" aria-controls="rail" aria-expanded="true">
           <svg class="i"><use href="#i-panel-left"/></svg>
         </button>
         <a class="brand" href="/experimental/" aria-label="Orby experimental UI home">
@@ -70,24 +64,22 @@
         <span class="exp-chip" title="Experimental UI">Experimental</span>
       </div>
 
-      <button type="button" class="search-trigger" id="cmdk-open" aria-label="Open command palette">
-        <svg class="i"><use href="#i-search"/></svg>
-        <span class="search-copy">Search connections, run a command<span class="search-dim">…</span></span>
-        <span class="keycap-group"><kbd>⌘</kbd><kbd>K</kbd></span>
-      </button>
-
       <div class="topbar-right">
-        <span class="live-chip"><span class="live-dot"></span>Session live</span>
         <span class="readonly-chip"><svg class="i"><use href="#i-check"/></svg>Read only</span>
+        <a class="ghost-btn runner-link" id="runner-link" href="#" title="Open script runner" aria-label="Open script runner" hidden>
+          <svg class="i"><use href="#i-terminal"/></svg><span>Runner</span>
+        </a>
         <a class="ghost-btn classic-link" href="/" title="Return to classic UI">
           <svg class="i classic-arrow"><use href="#i-arrow"/></svg><span>Classic UI</span>
         </a>
+        <button type="button" class="icon-btn" id="shortcuts-open" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (⌘/)">
+          <svg class="i"><use href="#i-help"/></svg>
+        </button>
         <button type="button" class="icon-btn" id="theme-toggle" aria-label="Switch to daylight theme" title="Switch theme">
           <svg class="i theme-moon"><use href="#i-moon"/></svg>
           <svg class="i theme-sun"><use href="#i-sun"/></svg>
         </button>
-        <span class="mission-clock" id="mission-clock" title="Local time">21:04</span>
-        <button type="button" class="icon-btn inspector-toggle" id="inspector-toggle" aria-label="Toggle settings panel" title="Toggle settings panel">
+        <button type="button" class="icon-btn inspector-toggle" id="inspector-toggle" aria-label="Hide settings panel" title="Toggle settings panel" aria-controls="inspector" aria-expanded="true">
           <svg class="i"><use href="#i-panel-right"/></svg>
         </button>
       </div>
@@ -102,40 +94,39 @@
             <p class="eyebrow">Mission control</p>
             <h1>Connections</h1>
           </div>
-          <button type="button" class="icon-btn icon-btn-accent" id="new-connection" aria-label="New connection" title="New connection">
-            <svg class="i"><use href="#i-plus"/></svg>
-          </button>
+          <div class="rail-head-actions">
+            <button type="button" class="icon-btn" id="save-connection" aria-label="Save connection" title="Save connection">
+              <svg class="i"><use href="#i-save"/></svg>
+            </button>
+            <button type="button" class="icon-btn" id="duplicate-connection" aria-label="Duplicate connection" title="Duplicate connection">
+              <svg class="i"><use href="#i-duplicate"/></svg>
+            </button>
+            <button type="button" class="icon-btn" id="delete-connection" aria-label="Delete connection" title="Delete connection">
+              <svg class="i"><use href="#i-trash"/></svg>
+            </button>
+            <button type="button" class="icon-btn icon-btn-accent" id="new-connection" aria-label="New connection" title="New connection">
+              <svg class="i"><use href="#i-plus"/></svg>
+            </button>
+          </div>
         </div>
 
         <div class="rail-tools">
           <div class="mini-seg" id="conn-filter" role="group" aria-label="Filter connections by engine">
-            <button type="button" data-filter="all" class="is-active">All</button>
-            <button type="button" data-filter="aerospike">AS</button>
-            <button type="button" data-filter="redis">Redis</button>
+            <button type="button" data-filter="all" class="is-active" aria-pressed="true">All</button>
+            <button type="button" data-filter="aerospike" aria-pressed="false">AS</button>
+            <button type="button" data-filter="redis" aria-pressed="false">Redis</button>
           </div>
-          <button type="button" class="icon-btn" id="rail-sort" aria-label="Sort connections" title="Sort connections">
-            <svg class="i"><use href="#i-sliders"/></svg>
-          </button>
         </div>
 
         <div class="rail-scroll" id="connection-list"></div>
 
         <div class="rail-foot">
           <div class="telemetry">
-            <div class="telemetry-head">
-              <span class="eyebrow">Session telemetry</span>
-              <span class="live-flag"><span class="live-dot"></span>live</span>
-            </div>
-            <div class="telemetry-grid">
-              <div class="telemetry-stat"><strong data-telemetry="queries">0</strong><span>queries</span></div>
-              <div class="telemetry-stat"><strong data-telemetry="success">100</strong><span>success %</span></div>
-            </div>
+            <span class="eyebrow">Session</span>
+            <span class="telemetry-stat"><strong data-telemetry="queries">0</strong> queries</span>
+            <span class="telemetry-sep" aria-hidden="true">·</span>
+            <span class="telemetry-stat"><strong data-telemetry="success">100</strong>% ok</span>
           </div>
-          <button type="button" class="rail-settings" id="rail-settings">
-            <span class="rail-settings-icon"><svg class="i"><use href="#i-layers"/></svg></span>
-            <span><strong>Workspace</strong><small id="workspace-summary">0 connections · local session</small></span>
-            <svg class="i rail-settings-arrow"><use href="#i-chevron"/></svg>
-          </button>
         </div>
       </aside>
 
@@ -158,49 +149,58 @@
         </header>
 
         <div class="output-scroll" id="output-scroll">
-          <div class="empty-state interactive" id="empty-state" hidden>
-            <div class="orbital-tooltip" aria-hidden="true">Click to connect →</div>
+          <div class="empty-state" id="empty-state" hidden>
             <div class="orbital-stage" aria-hidden="true">
               <svg viewBox="0 0 420 420" class="orbital-svg">
                 <defs>
-                  <radialGradient id="core-grad" cx="38%" cy="32%" r="70%">
-                    <stop offset="0" stop-color="#c9c4ff"/>
-                    <stop offset=".42" stop-color="#8f7dff"/>
-                    <stop offset=".78" stop-color="#5b49d8"/>
-                    <stop offset="1" stop-color="#221d5c"/>
+                  <radialGradient id="core-aura" cx="50%" cy="50%" r="50%">
+                    <stop offset="0" stop-color="#67e8f9" stop-opacity=".09"/>
+                    <stop offset=".55" stop-color="#6366f1" stop-opacity=".035"/>
+                    <stop offset="1" stop-color="#6366f1" stop-opacity="0"/>
                   </radialGradient>
-                  <linearGradient id="ring-a" x1="0" y1="0" x2="1" y2="0">
+                  <linearGradient id="core-grad" x1="15%" y1="10%" x2="85%" y2="90%" gradientUnits="objectBoundingBox">
+                    <stop offset="0" stop-color="#67e8f9"/>
+                    <stop offset="1" stop-color="#6366f1"/>
+                  </linearGradient>
+                  <linearGradient id="ring-a" x1="0" y1="0" x2="1" y2="1">
                     <stop offset="0" stop-color="#54e0e8" stop-opacity="0"/>
-                    <stop offset=".3" stop-color="#54e0e8" stop-opacity=".85"/>
-                    <stop offset=".7" stop-color="#8f7dff" stop-opacity=".9"/>
-                    <stop offset="1" stop-color="#8f7dff" stop-opacity="0"/>
+                    <stop offset=".45" stop-color="#67e8f9" stop-opacity=".65"/>
+                    <stop offset="1" stop-color="#c4b5fd" stop-opacity=".95"/>
                   </linearGradient>
-                  <linearGradient id="ring-b" x1="0" y1="0" x2="1" y2="0">
-                    <stop offset="0" stop-color="#8f7dff" stop-opacity="0"/>
-                    <stop offset=".5" stop-color="#b2a8ff" stop-opacity=".75"/>
-                    <stop offset="1" stop-color="#8f7dff" stop-opacity="0"/>
+                  <linearGradient id="ring-b" x1="1" y1="0" x2="0" y2="1">
+                    <stop offset="0" stop-color="#3ddc97" stop-opacity="0"/>
+                    <stop offset="1" stop-color="#3ddc97" stop-opacity=".85"/>
                   </linearGradient>
-                  <filter id="core-glow" x="-80%" y="-80%" width="260%" height="260%">
-                    <feGaussianBlur stdDeviation="14" result="blur"/>
-                    <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
-                  </filter>
                 </defs>
-                <g class="orbital-rings">
-                  <g class="orbit orbit-1"><ellipse cx="210" cy="210" rx="178" ry="66" stroke="url(#ring-a)" stroke-width="1.4" fill="none"/><circle class="satellite" cx="388" cy="210" r="4.5"/></g>
-                  <g class="orbit orbit-2"><ellipse cx="210" cy="210" rx="142" ry="104" stroke="url(#ring-b)" stroke-width="1" fill="none" opacity=".8"/><circle class="satellite sat-b" cx="352" cy="210" r="3"/></g>
-                  <g class="orbit orbit-3"><ellipse cx="210" cy="210" rx="104" ry="36" stroke="url(#ring-a)" stroke-width="1" fill="none" opacity=".6"/></g>
+
+                <circle class="orbital-aura" cx="210" cy="210" r="108" fill="url(#core-aura)"/>
+                <circle class="orbital-wave wave-1" cx="210" cy="210" r="126" fill="none" stroke="var(--ok)" stroke-width="1.2"/>
+                <circle class="orbital-wave wave-2" cx="210" cy="210" r="126" fill="none" stroke="var(--cyan)" stroke-width="1.2"/>
+
+                <g class="orbit-safety">
+                  <circle cx="210" cy="210" r="112" fill="none" stroke="url(#ring-b)" stroke-width="1.5" stroke-dasharray="140 564" stroke-linecap="round"/>
                 </g>
-                <circle class="orbital-core" cx="210" cy="210" r="44" fill="url(#core-grad)"/>
-                <circle class="orbital-core-rim" cx="210" cy="210" r="62" fill="none" stroke="rgba(160,150,255,.25)" stroke-dasharray="2 6"/>
+
+                <g class="orbit-plane">
+                  <ellipse cx="210" cy="210" rx="148" ry="52" fill="none" stroke="var(--line-strong)" stroke-width="1.2"/>
+                  <ellipse class="orbit-comet" cx="210" cy="210" rx="148" ry="52" fill="none" stroke="url(#ring-a)" stroke-width="2.6" stroke-dasharray="220 445" stroke-linecap="round"/>
+                </g>
+
+                <g class="orbital-core">
+                  <circle cx="210" cy="210" r="64" fill="url(#core-grad)"/>
+                  <path d="M 164 170 A 56 56 0 0 1 250 162" fill="none" stroke="rgba(255, 255, 255, .36)" stroke-width="2.4" stroke-linecap="round"/>
+                  <path d="M 183 195 L 199 210 L 183 225" fill="none" stroke="#09090b" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+                  <line class="core-cursor" x1="209" y1="225" x2="235" y2="225" stroke="#09090b" stroke-width="8" stroke-linecap="round"/>
+                </g>
               </svg>
             </div>
             <p class="eyebrow">Orbital observatory</p>
-            <h2>The console is listening.</h2>
-            <p class="empty-copy">Pick a connection, compose a read-only query, and results will land here as inspectable blocks.</p>
+            <h2>Select a connection to begin.</h2>
+            <p class="empty-copy">Pick a connection from the rail or create a new one, compose a query, and inspect results as JSON, tables, or key trees.</p>
             <div class="empty-hints">
-              <span><kbd>⌘</kbd><kbd>K</kbd> commands</span>
               <span><kbd>⌘</kbd><kbd>↵</kbd> run</span>
               <span><kbd>Tab</kbd> complete</span>
+              <span><kbd>⌘</kbd><kbd>/</kbd> shortcuts</span>
             </div>
           </div>
           <div class="output-area" id="output-area"></div>
@@ -225,23 +225,26 @@
             </div>
           </section>
 
-          <div class="composer" id="composer">
+          <div class="composer" id="composer" hidden>
             <div class="composer-line">
-              <span class="prompt-glyph" id="prompt-glyph">›</span>
+              <span class="prompt-glyph" id="prompt-glyph" aria-hidden="true"><svg class="i"><use href="#i-terminal"/></svg></span>
               <div class="composer-fields" id="composer-fields"></div>
             </div>
 
             <div class="composer-foot">
               <div class="composer-meta">
                 <span class="composer-status" id="composer-status"><span class="dot ok"></span>Ready · read-only</span>
-                <span class="composer-context" id="composer-context">test.users</span>
+                <span class="composer-context" id="composer-context"></span>
               </div>
               <div class="composer-foot-right">
                 <div class="format-seg" id="format-seg" role="group" aria-label="Output format for new results" title="Output format for new results">
-                  <button type="button" data-format="json" class="is-active" title="JSON" aria-label="JSON output"><svg class="i"><use href="#i-braces"/></svg></button>
-                  <button type="button" data-format="table" title="Table" aria-label="Table output"><svg class="i"><use href="#i-table"/></svg></button>
-                  <button type="button" data-format="raw" class="raw-only" title="Raw" aria-label="Raw output"><svg class="i"><use href="#i-terminal"/></svg></button>
+                  <button type="button" data-format="json" class="is-active" aria-pressed="true" title="JSON" aria-label="JSON output"><svg class="i"><use href="#i-braces"/></svg></button>
+                  <button type="button" data-format="table" aria-pressed="false" title="Table" aria-label="Table output"><svg class="i"><use href="#i-table"/></svg></button>
+                  <button type="button" data-format="raw" class="raw-only" aria-pressed="false" title="Raw" aria-label="Raw output"><svg class="i"><use href="#i-terminal"/></svg></button>
                 </div>
+                <button type="button" class="ghost-btn" id="browse-btn" hidden>
+                  <svg class="i"><use href="#i-search"/></svg>Browse
+                </button>
                 <button type="button" class="ghost-btn" id="filter-btn">
                   <svg class="i"><use href="#i-filter"/></svg>Filters
                   <span class="count" id="filter-count" hidden>0</span>
@@ -259,6 +262,7 @@
       </main>
 
       <aside class="inspector" id="inspector" aria-label="Connection settings and history">
+        <div class="inspector-resizer" id="inspector-resizer" role="separator" aria-orientation="vertical" aria-label="Resize right panel" aria-valuemin="280" aria-valuemax="840" aria-valuenow="332" tabindex="0"></div>
         <div class="inspector-head">
           <div class="tabs" id="inspector-tabs" role="tablist">
             <button type="button" class="tab is-active" data-tab="connection" role="tab" aria-selected="true">Connection</button>
@@ -291,6 +295,7 @@
               </label>
               <div class="field span-2"><span>Environment</span>
                 <span class="field-static" id="conn-env-readout"><span id="conn-env-label">Production (read-only)</span><em>from config</em></span>
+                <span class="select-wrap" id="conn-env-select-wrap" hidden><select id="conn-env" aria-label="Environment"><option value="prod">Production (read-only)</option><option value="stage">Stage (read/write)</option></select><svg class="i"><use href="#i-chevron"/></svg></span>
               </div>
             </div>
 
@@ -314,10 +319,13 @@
           <section class="inspector-panel" id="panel-history" hidden>
             <div class="history-tools">
               <label class="search-field"><svg class="i"><use href="#i-search"/></svg><input id="history-search" placeholder="Search history…" autocomplete="off" spellcheck="false"></label>
-              <div class="mini-seg history-filters" id="history-filters" role="group" aria-label="Filter history">
-                <button type="button" data-hfilter="all" class="is-active">All</button>
-                <button type="button" data-hfilter="aerospike">AS</button>
-                <button type="button" data-hfilter="redis">Redis</button>
+              <div class="history-tools-row">
+                <div class="mini-seg history-filters" id="history-filters" role="group" aria-label="Filter history">
+                  <button type="button" data-hfilter="all" class="is-active" aria-pressed="true">All</button>
+                  <button type="button" data-hfilter="aerospike" aria-pressed="false">AS</button>
+                  <button type="button" data-hfilter="redis" aria-pressed="false">Redis</button>
+                </div>
+                <button type="button" class="ghost-btn icon-only" id="history-clear" aria-label="Clear history" title="Clear history"><svg class="i"><use href="#i-trash"/></svg></button>
               </div>
             </div>
             <div class="history-list" id="history-list"></div>
@@ -329,78 +337,74 @@
     <div class="toasts" id="toasts" aria-live="polite"></div>
   </div>
 
-  <div class="overlay" id="cmdk" hidden>
-    <div class="palette" role="dialog" aria-modal="true" aria-label="Command palette">
-      <div class="palette-search">
-        <svg class="i"><use href="#i-search"/></svg>
-        <input id="cmdk-input" placeholder="Search commands, connections, actions…" autocomplete="off" spellcheck="false" aria-label="Command search">
-        <kbd>esc</kbd>
-      </div>
-      <div class="palette-list" id="cmdk-list" role="listbox" aria-label="Commands"></div>
-      <div class="palette-empty" id="cmdk-empty" hidden>No matching command. Try “run”, “theme”, or a connection name.</div>
-      <div class="palette-foot">
-        <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
-        <span><kbd>↵</kbd> select</span>
-        <span class="palette-brand"><span class="live-dot"></span>Orby command deck</span>
-      </div>
-    </div>
-  </div>
-
   <div class="overlay" id="expand-modal" hidden>
     <div class="expand-panel" role="dialog" aria-modal="true" aria-labelledby="expand-title">
       <header class="expand-head">
         <div><span class="eyebrow">Result inspector</span><h2 id="expand-title">Query output</h2></div>
-        <button type="button" class="icon-btn" id="expand-close" aria-label="Close result inspector"><svg class="i"><use href="#i-x"/></svg></button>
+        <div class="expand-actions">
+          <button type="button" class="ghost-btn" id="expand-copy" aria-label="Copy result"><svg class="i"><use href="#i-copy"/></svg><span>Copy</span></button>
+          <button type="button" class="icon-btn" id="expand-close" aria-label="Close result inspector"><svg class="i"><use href="#i-x"/></svg></button>
+        </div>
       </header>
       <div class="expand-body" id="expand-body"></div>
     </div>
   </div>
 
+  <div class="overlay" id="cell-modal" hidden>
+    <div class="cell-panel" role="dialog" aria-modal="true" aria-labelledby="cell-title">
+      <header class="expand-head">
+        <div class="cell-head-title"><span class="eyebrow">Cell value</span><h2 id="cell-title">Column</h2></div>
+        <div class="expand-actions">
+          <button type="button" class="ghost-btn" id="cell-format-toggle" hidden>Minify</button>
+          <button type="button" class="ghost-btn" id="cell-copy" aria-label="Copy cell value"><svg class="i"><use href="#i-copy"/></svg><span>Copy</span></button>
+          <button type="button" class="icon-btn" id="cell-close" aria-label="Close cell value"><svg class="i"><use href="#i-x"/></svg></button>
+        </div>
+      </header>
+      <pre class="cell-body" id="cell-body"></pre>
+    </div>
+  </div>
+
   <div class="overlay" id="shortcuts-modal" hidden>
-    <div class="palette" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" style="width:min(640px,96vw);max-height:82vh;overflow:hidden;">
-      <div class="palette-search" style="border-bottom:1px solid var(--line);">
+    <div class="palette shortcuts-panel" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
+      <div class="palette-search">
         <svg class="i"><use href="#i-search"/></svg>
-        <input placeholder="Filter shortcuts…" style="flex:1;border:0;background:none;outline:none;color:var(--text);font-size:var(--fs-base);" id="shortcuts-filter">
+        <input placeholder="Filter shortcuts…" id="shortcuts-filter" aria-label="Filter shortcuts">
         <kbd>esc</kbd>
+        <button type="button" class="icon-btn shortcuts-close" id="shortcuts-close" aria-label="Close shortcuts"><svg class="i"><use href="#i-x"/></svg></button>
       </div>
-      <div class="palette-list" style="flex:1;overflow:auto;padding:16px;">
-        <div class="shortcuts-grid" style="display:grid;grid-template-columns:repeat(2,1fr);gap:16px;">
-          <div class="shortcut-group" style="background:var(--raised);border:1px solid var(--line);border-radius:var(--r-md);padding:16px;">
-            <h4 style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.1em;color:var(--text-4);margin-bottom:12px;border-bottom:1px solid var(--line);padding-bottom:8px;">Global</h4>
-            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Command palette</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>⌘</kbd><kbd>K</kbd></span></div>
-            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">This help</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>⌘</kbd><kbd>/</kbd></span></div>
-            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Clear console</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>K</kbd></span></div>
+      <div class="palette-list shortcuts-body">
+        <div class="shortcuts-grid">
+          <div class="shortcut-group">
+            <h4>Global</h4>
+            <div class="shortcut-item"><span class="shortcut-desc">This help</span><span class="shortcut-key"><kbd>⌘</kbd><kbd>/</kbd></span></div>
+            <div class="shortcut-item"><span class="shortcut-desc">Clear console</span><span class="shortcut-key"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>K</kbd></span></div>
           </div>
-          <div class="shortcut-group" style="background:var(--raised);border:1px solid var(--line);border-radius:var(--r-md);padding:16px;">
-            <h4 style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.1em;color:var(--text-4);margin-bottom:12px;border-bottom:1px solid var(--line);padding-bottom:8px;">Composer</h4>
-            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Run query</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>⌘</kbd><kbd>↵</kbd></span></div>
-            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Autocomplete</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>Tab</kbd></span></div>
-            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Cycle format</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>F</kbd></span></div>
+          <div class="shortcut-group">
+            <h4>Composer</h4>
+            <div class="shortcut-item"><span class="shortcut-desc">Run query</span><span class="shortcut-key"><kbd>⌘</kbd><kbd>↵</kbd></span></div>
+            <div class="shortcut-item"><span class="shortcut-desc">Autocomplete</span><span class="shortcut-key"><kbd>Tab</kbd></span></div>
+            <div class="shortcut-item"><span class="shortcut-desc">Cycle format</span><span class="shortcut-key"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>F</kbd></span></div>
           </div>
-          <div class="shortcut-group" style="background:var(--raised);border:1px solid var(--line);border-radius:var(--r-md);padding:16px;">
-            <h4 style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.1em;color:var(--text-4);margin-bottom:12px;border-bottom:1px solid var(--line);padding-bottom:8px;">Panels</h4>
-            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Toggle rail</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>⌘</kbd><kbd>B</kbd></span></div>
-            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Toggle inspector</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>B</kbd></span></div>
-            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">History panel</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>⌘</kbd><kbd>H</kbd></span></div>
+          <div class="shortcut-group">
+            <h4>Panels</h4>
+            <div class="shortcut-item"><span class="shortcut-desc">Toggle rail</span><span class="shortcut-key"><kbd>⌘</kbd><kbd>B</kbd></span></div>
+            <div class="shortcut-item"><span class="shortcut-desc">Toggle inspector</span><span class="shortcut-key"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>B</kbd></span></div>
+            <div class="shortcut-item"><span class="shortcut-desc">History panel</span><span class="shortcut-key"><kbd>⌘</kbd><kbd>H</kbd></span></div>
           </div>
-          <div class="shortcut-group" style="background:var(--raised);border:1px solid var(--line);border-radius:var(--r-md);padding:16px;">
-            <h4 style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.1em;color:var(--text-4);margin-bottom:12px;border-bottom:1px solid var(--line);padding-bottom:8px;">Results</h4>
-            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Copy result</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>⌘</kbd><kbd>C</kbd></span></div>
-            <div class="shortcut-item" style="display:flex;justify_content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Expand result</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>⌘</kbd><kbd>E</kbd></span></div>
-            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Rerun query</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>⌘</kbd><kbd>R</kbd></span></div>
+          <div class="shortcut-group">
+            <h4>Results</h4>
+            <div class="shortcut-item"><span class="shortcut-desc">Copy result</span><span class="shortcut-key"><kbd>⌘</kbd><kbd>C</kbd></span></div>
+            <div class="shortcut-item"><span class="shortcut-desc">Toggle expand</span><span class="shortcut-key"><kbd>⌘</kbd><kbd>E</kbd></span></div>
           </div>
-          <div class="shortcut-group" style="background:var(--raised);border:1px solid var(--line);border-radius:var(--r-md);padding:16px;grid-column:span 2;">
-            <h4 style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.1em;color:var(--text-4);margin-bottom:12px;border-bottom:1px solid var(--line);padding-bottom:8px;">Navigation</h4>
-            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Navigate lists</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>↑</kbd><kbd>↓</kbd></span></div>
-            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Select/Activate</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>↵</kbd></span></div>
-            <div class="shortcut-item" style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:var(--fs-sm);"><span class="shortcut-desc" style="color:var(--text-2);">Close modal</span><span class="shortcut-key" style="color:var(--accent-2);font-family:var(--mono);white-space:nowrap;"><kbd>Esc</kbd></span></div>
+          <div class="shortcut-group shortcut-group-wide">
+            <h4>Navigation</h4>
+            <div class="shortcut-item"><span class="shortcut-desc">Close modal</span><span class="shortcut-key"><kbd>Esc</kbd></span></div>
           </div>
         </div>
       </div>
-      <div class="palette-foot" style="border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:14px;padding:8px 13px;background:rgba(0,0,0,.16);color:var(--text-4);font:500 var(--fs-2xs)/1 var(--mono);letter-spacing:.03em;">
-        <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
-        <span><kbd>↵</kbd> select</span>
-        <span class="palette-brand" style="margin-left:auto;color:var(--ok);text-transform:uppercase;letter-spacing:.08em;"><span class="live-dot"></span>Orby shortcuts</span>
+      <div class="palette-foot">
+        <span><kbd>Esc</kbd> close</span>
+        <span class="palette-brand"><span class="live-dot"></span>Orby shortcuts</span>
       </div>
     </div>
   </div>

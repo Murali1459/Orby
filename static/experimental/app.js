@@ -1,5 +1,8 @@
 /* Orby Observatory — experimental UI wired to the Orby server. */
 import { connectionGroups, mergeConnections } from "/static/preconfigured_connections.mjs";
+import { browseTTL, browseInspectCommand, browseCopyText } from "/static/output_view.mjs";
+import { chunkText } from "/static/virtual_output.mjs";
+import { loadCollapsedProfiles, setProfileCollapsed } from "/static/profile_state.mjs";
 
 (() => {
   "use strict";
@@ -16,10 +19,12 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
   const THEME_KEY = "orby_mock_theme";
   const CONNECTION_KEY = "orby_connections_v1";
   const SESSION_KEY = "orby_browser_session_v1";
-  const RAW_PREVIEW_CHARS = 20000;
-  const RAW_EXPAND_CHARS = 200000;
+  const LAYOUT_KEY = "orby_exp_layout_v1";
+  const HISTORY_KEY = "orby_exp_history_v1";
+  const RAW_INLINE_CHARS = 20000;
   let tools = [];
   let presetConfig = { profiles: [] };
+  let pythonIDE = { enabled: false, path: "" };
   let savedConnections = [];
   let conns = [];
   let active = null;
@@ -29,7 +34,6 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
   let activeConnectionIDs = new Set();
   let connState = "disconnected";
   let connectionFilter = "all";
-  let connectionSort = "default";
   let plugin = "aerospike";
   let format = "json";
   let filters = [];
@@ -54,6 +58,19 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     return globalThis.crypto?.randomUUID?.() || `connection-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
   }
 
+  function currentRunnerPath() {
+    const base = pythonIDE.enabled && typeof pythonIDE.path === "string" && /^\/(?!\/)/.test(pythonIDE.path) ? pythonIDE.path.replace(/\/+$/, "") : "";
+    return base ? `${base}/run` : "";
+  }
+
+  function renderRunnerLink() {
+    const link = $("#runner-link");
+    if (!link) return;
+    const path = currentRunnerPath();
+    link.hidden = !path;
+    if (path) link.href = path;
+  }
+
   function loadBrowserSessionID() {
     try {
       const current = sessionStorage.getItem(SESSION_KEY);
@@ -76,20 +93,73 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     }
   }
 
+  function persistSavedConnections() {
+    try {
+      localStorage.setItem(CONNECTION_KEY, JSON.stringify(savedConnections));
+    } catch {
+      return;
+    }
+  }
+
+  function isSavedConnection(conn) {
+    return Boolean(conn && !conn.preset && savedConnections.some((item) => item.id === conn.id));
+  }
+
+  function updateConnectionActionButtons() {
+    const isPreset = Boolean(active?.preset);
+    const saveBtn = $("#save-connection");
+    const dupBtn = $("#duplicate-connection");
+    const delBtn = $("#delete-connection");
+    if (saveBtn) saveBtn.disabled = !active || isPreset;
+    if (dupBtn) dupBtn.disabled = !active;
+    if (delBtn) delBtn.disabled = !active || isPreset || (!isSavedConnection(active) && !manualDraft);
+  }
+
   function rebuildConnections() {
     conns = mergeConnections(savedConnections, presetConfig);
     if (manualDraft && !conns.some((conn) => conn.id === manual.id)) conns.unshift(manual);
     conns = conns.map((conn) => conn === manual ? conn : { ...conn, preset: Boolean(conn.preset || String(conn.id).startsWith("preset:")) });
-    $("#workspace-summary").textContent = `${conns.length} connection${conns.length === 1 ? "" : "s"} · local session`;
+  }
+
+  function loadHistory() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter((item) => item && typeof item.cmd === "string" && typeof item.tool === "string")
+        .slice(0, 100);
+    } catch {
+      return [];
+    }
+  }
+
+  function persistHistory() {
+    try {
+      const serializable = history.slice(0, 100).map((item) => ({
+        id: item.id,
+        tool: item.tool,
+        cmd: item.cmd,
+        format: item.format,
+        createdAt: item.createdAt,
+        rows: item.rows,
+        ok: item.ok,
+        connectionId: item.connectionId,
+        metadata: Boolean(item.metadata),
+        filters: Array.isArray(item.filters) ? item.filters : [],
+      }));
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(serializable));
+    } catch {
+      return;
+    }
   }
 
   function renderConnectionRail() {
     const host = $("#connection-list");
     if (!host) return;
+    const collapsedProfiles = loadCollapsedProfiles(localStorage);
     host.innerHTML = connectionGroups(conns, presetConfig.profiles).map((group) => {
-      let items = group.connections;
-      if (connectionSort === "name") items = [...items].sort((a, b) => String(a.name).localeCompare(String(b.name)));
-      const cards = items.map((conn) => {
+      const collapsed = collapsedProfiles.has(group.profile);
+      const cards = group.connections.map((conn) => {
         const isActive = active?.id === conn.id;
         const connected = activeConnectionIDs.has(conn.id);
         const hidden = connectionFilter !== "all" && conn.tool !== connectionFilter;
@@ -103,7 +173,12 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
           <span class="conn-tail"><span class="env-tag env-${env}">${env === "stage" ? "stage" : "prod"}</span></span>
         </button>`;
       }).join("");
-      return `<section class="conn-group" data-group="${esc(group.profile)}"><header class="conn-group-head"><span>${esc(group.label)}</span><span class="group-count">${group.connections.length}</span></header>${cards}</section>`;
+      return `<section class="conn-group" data-group="${esc(group.profile)}">
+        <button type="button" class="conn-group-head" data-profile-toggle="${esc(group.profile)}" aria-expanded="${!collapsed}">
+          ${icon("chevron", "i conn-group-chev")}<span>${esc(group.label)}</span><span class="group-count">${group.connections.length}</span>
+        </button>
+        <div class="conn-group-list"${collapsed ? " hidden" : ""}>${cards}</div>
+      </section>`;
     }).join("");
   }
 
@@ -118,8 +193,10 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     if (!formats.includes(format)) format = tool?.defaultFormat && formats.includes(tool.defaultFormat) ? tool.defaultFormat : formats[0];
     $("#format-seg").classList.toggle("no-raw", !formats.includes("raw"));
     $$("#format-seg button").forEach((button) => {
+      const activeFmt = button.dataset.format === format;
       button.hidden = !formats.includes(button.dataset.format);
-      button.classList.toggle("is-active", button.dataset.format === format);
+      button.classList.toggle("is-active", activeFmt);
+      button.setAttribute("aria-pressed", String(activeFmt));
     });
   }
 
@@ -141,6 +218,9 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     active.host = $("#conn-host").value.trim();
     active.port = $("#conn-port").value.trim();
     active.mode = $("#conn-mode").value;
+    if (!active.preset && $("#conn-env")) {
+      active.environment = $("#conn-env").value === "stage" ? "stage" : "prod";
+    }
     const fields = {};
     $$("#advanced-body [data-field]").forEach((input) => { fields[input.dataset.field] = input.value; });
     active.fields = { ...(active.fields || {}), ...fields };
@@ -161,8 +241,58 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     return params;
   }
 
+  function syncComposerVisibility() {
+    const hasActive = Boolean(active);
+    const composer = $("#composer");
+    if (composer) composer.hidden = !hasActive;
+    if (!hasActive) {
+      $("#filter-panel").hidden = true;
+      const redisPanel = $("#redis-filter-panel");
+      if (redisPanel) redisPanel.hidden = true;
+    }
+  }
+
   function updateConnectionUI() {
-    if (!active) return;
+    const hasActive = Boolean(active);
+    ["#conn-name", "#conn-host", "#conn-port", "#conn-mode", "#conn-plugin"].forEach((sel) => {
+      const el = $(sel);
+      if (el) el.disabled = !hasActive;
+    });
+    ["#conn-mode", "#conn-plugin"].forEach((sel) => $(sel)?.dispatchEvent(new Event("cs-sync")));
+    if ($("#connect-btn")) $("#connect-btn").disabled = !hasActive;
+    if ($("#disconnect-btn")) $("#disconnect-btn").disabled = !hasActive;
+    if (!hasActive) {
+      $("#active-conn-name").textContent = "No connection";
+      $("#active-env").textContent = "—";
+      $("#hero-name").textContent = "No connection";
+      $("#hero-host").textContent = "Select a connection or click +";
+      $("#conn-name").value = "";
+      $("#conn-host").value = "";
+      $("#conn-port").value = "";
+      $("#conn-hero").dataset.state = "disconnected";
+      $("#connect-btn").classList.remove("is-busy");
+      $("#connect-label").textContent = "Connect";
+      $("#console-pulse").classList.add("is-off");
+      $("#console-pulse").classList.remove("is-busy");
+      const message = $("#conn-message");
+      message.className = "conn-message";
+      message.innerHTML = `<span class="dot"></span>Choose a connection or click + to create one`;
+      const readout = $("#conn-env-readout");
+      const envWrap = $("#conn-env-select-wrap");
+      if (readout) {
+        readout.hidden = false;
+        readout.classList.remove("is-stage");
+        const label = $("#conn-env-label");
+        if (label) label.textContent = "Production (read-only)";
+      }
+      if (envWrap) envWrap.hidden = true;
+      const chip = $(".readonly-chip");
+      chip.innerHTML = `<svg class="i"><use href="#i-check"/></svg>Read only`;
+      chip.classList.remove("is-stage");
+      updateConnectionActionButtons();
+      syncComposerVisibility();
+      return;
+    }
     const reachable = connState === "reachable";
     const connecting = connState === "connecting";
     $("#conn-hero").dataset.state = connState;
@@ -177,14 +307,25 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     else message.innerHTML = `<span class="dot warn"></span>Disconnected · pooled client released`;
     const stage = active.environment === "stage";
     const readout = $("#conn-env-readout");
+    const envWrap = $("#conn-env-select-wrap");
+    const envSelect = $("#conn-env");
     if (readout) {
+      readout.hidden = !active.preset;
       readout.classList.toggle("is-stage", stage);
       const label = $("#conn-env-label");
       if (label) label.textContent = stage ? "Stage (read/write)" : "Production (read-only)";
     }
+    if (envWrap && envSelect) {
+      envWrap.hidden = Boolean(active.preset);
+      envSelect.value = stage ? "stage" : "prod";
+      envSelect.dispatchEvent(new Event("cs-sync"));
+    }
     const chip = $(".readonly-chip");
     chip.innerHTML = `<svg class="i"><use href="#i-${stage ? "alert" : "check"}"/></svg>${stage ? "Stage · writes" : "Read only"}`;
     chip.classList.toggle("is-stage", stage);
+    if (!running) setComposerReadyStatus();
+    updateConnectionActionButtons();
+    syncComposerVisibility();
   }
 
   async function refreshActiveConnections() {
@@ -356,49 +497,99 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
       time: data.timestamp || timeNow(),
       error,
       output,
-      copyText: output.kind === "json" || output.kind === "raw" ? (output.text || "") : "",
+      copyText: output.kind === "browse" && output.browse
+        ? browseCopyText(output.browse)
+        : (output.kind === "json" || output.kind === "raw" ? (output.text || "") : ""),
       connectionId: data.connection?.id || request.connectionId,
     };
   }
 
-  function jsonTextBody(text, full = false) {
+  function jsonTextBody(block, text) {
     let value;
-    try { value = JSON.parse(text || "null"); } catch { return rawTextBody(text, full); }
+    try { value = JSON.parse(text || "null"); } catch { return rawTextBody(block, text); }
     const rows = Array.isArray(value) ? value : [value];
-    return jsonBody(rows, full, rows.length);
+    return jsonBody(block, rows);
   }
 
   function tablePayloadBody(block) {
     return tableRowsBody(block, tableRowsFor(block), tableView(block));
   }
 
-  function rawTextBody(text, full = false) {
+  function rawLinesFor(block, text) {
+    if (!block._rawLines) block._rawLines = chunkText(text || "", 2048);
+    return block._rawLines;
+  }
+
+  function rawWindowHTML(lines, start, end, lineH) {
+    return jsonPad(start * lineH)
+      + lines.slice(start, end).map((line) => `<span class="raw-line">${line ? esc(line) : " "}</span>`).join("")
+      + jsonPad((lines.length - end) * lineH);
+  }
+
+  function rawTextBody(block, text) {
     const raw = text || "";
-    const limit = full ? RAW_EXPAND_CHARS : RAW_PREVIEW_CHARS;
-    const shown = raw.length > limit ? raw.slice(0, limit) : raw;
-    const note = raw.length > limit
-      ? `<div class="preview-note">Showing first ${compact(limit)} of ${compact(raw.length)} characters</div>`
-      : "";
-    return `<pre class="raw-out">${esc(shown)}</pre>${note}`;
+    const lines = rawLinesFor(block, raw);
+    if (lines.length <= JSON_INITIAL && raw.length <= RAW_INLINE_CHARS) {
+      return `<pre class="raw-out">${esc(raw)}</pre>`;
+    }
+    const end = Math.min(lines.length, JSON_INITIAL);
+    return `<pre class="raw-out raw-virt">${rawWindowHTML(lines, 0, end, JSON_LINE_H)}</pre>`;
   }
 
   function browseBody(browse) {
-    return `<pre class="raw-out">${esc(JSON.stringify(browse || {}, null, 2))}</pre>`;
+    const view = browse || { pattern: "*", groups: [], scanned: 0, limited: false };
+    const groups = (view.groups || []).map((group, index) => {
+      const keys = (group.keys || []).map((key) => {
+        const command = browseInspectCommand(key.type, key.name);
+        const inspect = command ? ` data-inspect="${esc(command)}" title="Run ${esc(command)}"` : "";
+        const badge = key.type ? `<span class="kbt-type">${esc(key.type)}</span>` : "";
+        const ttlText = browseTTL(key.ttl);
+        const ttl = ttlText ? `<span class="kbt-ttl">${esc(ttlText)}</span>` : "";
+        return `<button type="button" class="browse-key"${inspect}><span class="browse-key-name">${esc(key.name)}</span>${badge}${ttl}</button>`;
+      }).join("");
+      const more = group.total > (group.keys || []).length
+        ? `<div class="browse-more">+${group.total - group.keys.length} more</div>`
+        : "";
+      return `<details class="browse-group"${index === 0 ? " open" : ""}>
+        <summary class="browse-group-head">${icon("chevron", "i browse-chevron")}<span class="browse-group-prefix">${esc(group.prefix)}</span><span class="browse-group-count">${group.total} key${group.total === 1 ? "" : "s"}</span></summary>
+        <div class="browse-group-keys">${keys}${more}</div>
+      </details>`;
+    }).join("");
+    const cluster = view.cluster ? `<span class="browse-cluster">cluster-wide</span>` : "";
+    const warn = view.limited ? `<span class="browse-warn">scan limited — narrow the pattern or raise LIMIT</span>` : "";
+    return `<div class="browse-stats"><span>pattern <b>${esc(view.pattern || "*")}</b></span><span><b>${view.scanned || 0}</b> keys scanned</span>${cluster}${warn}</div>
+      <div class="browse-tree">${groups || `<div class="history-empty">No matching keys found.</div>`}</div>`;
   }
 
   function toast(kind, title, message = "") {
     const host = $("#toasts");
     const el = document.createElement("div");
     el.className = `toast ${kind}`;
+    el.setAttribute("role", "button");
+    el.setAttribute("tabindex", "0");
+    el.setAttribute("title", "Click to dismiss");
     el.innerHTML = `
       <span class="t-icon">${icon(kind === "success" ? "check" : kind === "error" ? "alert" : "zap")}</span>
       <span><strong>${esc(title)}</strong>${message ? `<small>${esc(message)}</small>` : ""}</span>`;
+    let dismissed = false;
+    let autoTimer = 0;
+    const dismiss = () => {
+      if (dismissed) return;
+      dismissed = true;
+      clearTimeout(autoTimer);
+      el.classList.add("is-out");
+      setTimeout(() => el.remove(), 280);
+    };
+    el.addEventListener("click", dismiss);
+    el.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        dismiss();
+      }
+    });
     host.appendChild(el);
     while (host.children.length > 3) host.firstElementChild.remove();
-    setTimeout(() => {
-      el.classList.add("is-out");
-      setTimeout(() => el.remove(), 300);
-    }, 3400);
+    autoTimer = setTimeout(dismiss, 3400);
   }
 
   let openSelect = null;
@@ -479,7 +670,7 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     menu.setAttribute("role", "listbox");
     menu.tabIndex = -1;
     menu.innerHTML = [...select.options]
-      .map((option, index) => `<div class="cs-option" role="option" data-index="${index}" aria-selected="${index === select.selectedIndex}"><span>${esc(option.textContent)}</span>${icon("check", "i cs-check")}</div>`)
+      .map((option, index) => `<div class="cs-option" id="${menu.id}-opt-${index}" role="option" data-index="${index}" aria-selected="${index === select.selectedIndex}"><span>${esc(option.textContent)}</span>${icon("check", "i cs-check")}</div>`)
       .join("");
     document.body.appendChild(menu);
 
@@ -500,6 +691,7 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     const highlight = (index) => {
       active = Math.max(0, Math.min(index, options.length - 1));
       options.forEach((option, i) => option.classList.toggle("is-active", i === active));
+      if (options[active]) menu.setAttribute("aria-activedescendant", options[active].id);
       options[active]?.scrollIntoView({ block: "nearest" });
     };
     highlight(active);
@@ -571,14 +763,6 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     toast("info", next === "dawn" ? "Dawn palette engaged" : "Void palette engaged", "Theme preference stored locally.");
   });
 
-  /* ----------------------------------------------------------------- clock */
-  const tickClock = () => {
-    const now = new Date();
-    $("#mission-clock").textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-  };
-  tickClock();
-  setInterval(tickClock, 15000);
-
   /* ------------------------------------------------------------- composer */
   function renderComposer() {
     closeCustomSelect();
@@ -596,7 +780,9 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
       const sets = optionCache.sets.length ? optionCache.sets : (previous.set ? [previous.set] : ["users"]);
       const namespace = namespaces.includes(previous.namespace) ? previous.namespace : namespaces[0];
       const set = sets.includes(previous.set) ? previous.set : sets[0];
-      const metadata = previous.metadata ?? true;
+      const metaElement = tools.find((item) => item.name === "aerospike")?.composer?.elements?.find((item) => item.name === "metadata");
+      const defaultMetadata = metaElement ? metaElement.default === "true" : false;
+      const metadata = previous.metadata ?? defaultMetadata;
       start.innerHTML = `
         <span class="q-lit">SELECT</span><span class="q-dot">*</span><span class="q-lit">FROM</span>
         <span class="q-select"><select id="q-namespace" aria-label="Namespace">${namespaces
@@ -618,20 +804,26 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     } else {
       start.innerHTML = `
         <div class="redis-wrap">
-          <input class="q-input" id="q-redis" placeholder="GET user:42" autocomplete="off" spellcheck="false" aria-label="Redis command">
-          <div class="ghost-layer" id="ghost-layer" aria-hidden="true"><span class="g-typed"></span><span class="g-sugg"></span></div>
-        </div>
-        <label class="q-check"><input type="checkbox" checked>${icon("check")}Read-safe</label>`;
-      $("#composer-context").textContent = `db${$("#advanced-body [data-field='dbIndex']")?.value || active?.fields?.dbIndex || "0"} · read-only allow-list`;
+          <textarea class="q-input" id="q-redis" rows="1" placeholder="GET user:42 or BROWSE * (Enter for multi-line)" autocomplete="off" spellcheck="false" aria-label="Redis command"></textarea>
+          <div class="ghost-layer" id="ghost-layer" aria-hidden="true"><div class="ghost-inner"><span class="g-typed"></span><span class="g-sugg"></span></div></div>
+        </div>`;
       const input = $("#q-redis");
       input.value = previous.redis || "";
       input.addEventListener("input", updateGhost);
+      input.addEventListener("click", updateGhost);
+      input.addEventListener("keyup", updateGhost);
+      input.addEventListener("focus", updateGhost);
+      input.addEventListener("scroll", syncGhostScroll, { passive: true });
       input.addEventListener("keydown", (event) => {
-        if (event.key === "Tab" && suggestionFor(input.value)) {
-          event.preventDefault();
-          input.value += suggestionFor(input.value);
-          updateGhost();
-        }
+        if (event.key !== "Tab") return;
+        const { completion } = redisGhostState(input);
+        if (!completion) return;
+        event.preventDefault();
+        const pos = input.selectionStart ?? input.value.length;
+        input.value = input.value.slice(0, pos) + completion + input.value.slice(input.selectionEnd ?? pos);
+        const nextPos = pos + completion.length;
+        input.setSelectionRange(nextPos, nextPos);
+        updateGhost();
       });
       updateGhost();
     }
@@ -640,44 +832,162 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
   }
 
   function updateContext() {
-    if (plugin !== "aerospike") return;
+    const contextEl = $("#composer-context");
+    if (!contextEl) return;
+    if (plugin === "redis") {
+      const db = $("#advanced-body [data-field='dbIndex']")?.value || active?.fields?.dbIndex || "0";
+      const stage = active?.environment === "stage";
+      contextEl.textContent = `db${db} · ${stage ? "stage (read/write)" : "read-only allow-list"}`;
+      return;
+    }
     const ns = $("#q-namespace")?.value || optionCache.namespaces[0] || "test";
     const set = $("#q-set")?.value || optionCache.sets[0] || "users";
-    $("#composer-context").textContent = `${ns}.${set}`;
-    const active = filters.filter((filter) => filter.bin.trim() && String(filter.value).trim()).length;
-    if (active) $("#composer-context").textContent += ` · ${active} filter${active > 1 ? "s" : ""}`;
+    contextEl.textContent = `${ns}.${set}`;
+    const activeFilters = filters.filter((filter) => filter.bin.trim() && String(filter.value).trim()).length;
+    if (activeFilters) contextEl.textContent += ` · ${activeFilters} filter${activeFilters > 1 ? "s" : ""}`;
   }
 
-  const READ_COMMANDS = [
-    "GET", "MGET", "STRLEN", "HGET", "HMGET", "HGETALL", "HKEYS", "HVALS", "HLEN", "HEXISTS",
-    "LRANGE", "LLEN", "LINDEX", "SMEMBERS", "SCARD", "SISMEMBER", "ZRANGE", "ZREVRANGE", "ZSCORE",
-    "ZCARD", "XRANGE", "XREVRANGE", "XLEN", "SCAN", "TYPE", "TTL", "PTTL", "EXISTS", "INFO",
-    "DBSIZE", "KEYS", "PING", "ECHO",
+  const FALLBACK_REDIS_COMMANDS = [
+    { name: "BROWSE", args: ["pattern", "[LIMIT n]"] },
+    { name: "GET", args: ["key"] },
+    { name: "MGET", args: ["key", "…"] },
+    { name: "STRLEN", args: ["key"] },
+    { name: "HGET", args: ["key", "field"] },
+    { name: "HMGET", args: ["key", "field", "…"] },
+    { name: "HGETALL", args: ["key"] },
+    { name: "HKEYS", args: ["key"] },
+    { name: "HVALS", args: ["key"] },
+    { name: "HLEN", args: ["key"] },
+    { name: "HEXISTS", args: ["key", "field"] },
+    { name: "LRANGE", args: ["key", "start", "stop"] },
+    { name: "LLEN", args: ["key"] },
+    { name: "LINDEX", args: ["key", "index"] },
+    { name: "SMEMBERS", args: ["key"] },
+    { name: "SCARD", args: ["key"] },
+    { name: "SISMEMBER", args: ["key", "member"] },
+    { name: "ZRANGE", args: ["key", "start", "stop"] },
+    { name: "ZREVRANGE", args: ["key", "start", "stop"] },
+    { name: "ZSCORE", args: ["key", "member"] },
+    { name: "ZCARD", args: ["key"] },
+    { name: "XRANGE", args: ["key", "start", "end"] },
+    { name: "XREVRANGE", args: ["key", "end", "start"] },
+    { name: "XLEN", args: ["key"] },
+    { name: "TYPE", args: ["key"] },
+    { name: "TTL", args: ["key"] },
+    { name: "PTTL", args: ["key"] },
+    { name: "EXISTS", args: ["key", "…"] },
+    { name: "INFO", args: ["section"] },
+    { name: "DBSIZE", args: [] },
+    { name: "PING", args: [] },
+    { name: "ECHO", args: ["message"] },
   ];
-  const suggestionFor = (value) => {
-    const trimmed = value.replace(/^\s+/, "");
-    if (!trimmed || /\s$/.test(trimmed)) return "";
-    const upper = trimmed.toUpperCase();
-    if (!upper.includes(" ")) {
-      const match = READ_COMMANDS.find((c) => c.startsWith(upper) && c !== upper);
-      return match ? match.slice(upper.length) : "";
+  function redisCommandsList() {
+    const tool = tools.find((item) => item.name === "redis");
+    if (Array.isArray(tool?.commands) && tool.commands.length) {
+      return tool.commands
+        .map((cmd) => ({
+          name: String(cmd.name || "").toUpperCase(),
+          args: Array.isArray(cmd.args) ? cmd.args : [],
+        }))
+        .filter((cmd) => cmd.name);
     }
-    const word = upper.split(/\s+/).pop();
-    if (!word) return "";
-    const pool = ["MATCH", "COUNT", "WITHSCORES", "LIMIT", "ASC", "DESC", "STREAM", "MEMORY"];
-    const match = pool.find((c) => c.startsWith(word) && c !== word);
-    return match ? match.slice(word.length) : "";
-  };
+    return FALLBACK_REDIS_COMMANDS;
+  }
+  function redisGhostState(input) {
+    const value = input?.value || "";
+    const pos = input?.selectionStart ?? value.length;
+    const end = input?.selectionEnd ?? pos;
+    const before = value.slice(0, pos);
+    const after = value.slice(pos);
+    if (pos !== end || (after && !after.startsWith("\n"))) {
+      return { typed: before, hint: "", completion: "" };
+    }
+    const lineStart = before.lastIndexOf("\n") + 1;
+    const line = before.slice(lineStart);
+    const trimmed = line.trimStart();
+    if (!trimmed || trimmed.startsWith("#")) {
+      return { typed: before, hint: "", completion: "" };
+    }
+    const trailingSpace = /\s$/.test(line);
+    const tokens = trimmed.split(/\s+/).filter(Boolean);
+    if (!tokens.length) return { typed: before, hint: "", completion: "" };
+    const typedCmd = tokens[0].toUpperCase();
+    const commands = redisCommandsList();
+
+    if (tokens.length === 1 && !trailingSpace) {
+      const exact = commands.find((cmd) => cmd.name === typedCmd);
+      if (exact) {
+        const hint = exact.args.length ? ` ${exact.args.join(" ")}` : "";
+        return { typed: before, hint, completion: exact.args.length ? " " : "" };
+      }
+      const pick = commands.find((cmd) => cmd.name.startsWith(typedCmd));
+      if (!pick) return { typed: before, hint: "", completion: "" };
+      const rest = pick.name.slice(typedCmd.length);
+      const argsHint = pick.args.length ? ` ${pick.args.join(" ")}` : "";
+      return {
+        typed: before,
+        hint: rest + argsHint,
+        completion: rest + (pick.args.length ? " " : ""),
+      };
+    }
+
+    const exact = commands.find((cmd) => cmd.name === typedCmd);
+    if (!trailingSpace) {
+      const word = tokens[tokens.length - 1].toUpperCase();
+      const kwPool = ["LIMIT", "WITHSCORES", "COUNT", "STREAMS", "ASC", "DESC"];
+      const kwMatch = kwPool.find((kw) => kw.startsWith(word) && kw !== word);
+      if (kwMatch) {
+        const rest = kwMatch.slice(word.length);
+        return { typed: before, hint: rest, completion: `${rest} ` };
+      }
+    }
+    if (exact && exact.args.length) {
+      const filled = tokens.length - 1;
+      if (filled < exact.args.length) {
+        const remaining = exact.args.slice(filled).join(" ");
+        return { typed: before, hint: trailingSpace ? remaining : ` ${remaining}`, completion: "" };
+      }
+    }
+    return { typed: before, hint: "", completion: "" };
+  }
+  function syncGhostScroll() {
+    const input = $("#q-redis");
+    const inner = $("#ghost-layer .ghost-inner");
+    if (!input || !inner) return;
+    inner.style.transform = `translate(${-input.scrollLeft}px, ${-input.scrollTop}px)`;
+  }
+  function autoSizeRedis(input) {
+    if (!input || input.tagName !== "TEXTAREA") return;
+    input.style.height = "auto";
+    input.style.height = `${Math.min(150, Math.max(28, input.scrollHeight))}px`;
+  }
   function updateGhost() {
+    const input = $("#q-redis");
+    if (!input) return;
+    autoSizeRedis(input);
     const layer = $("#ghost-layer");
     if (!layer) return;
-    const input = $("#q-redis");
-    layer.querySelector(".g-typed").textContent = input.value;
-    layer.querySelector(".g-sugg").textContent = suggestionFor(input.value);
+    const { typed, hint } = redisGhostState(input);
+    layer.querySelector(".g-typed").textContent = typed;
+    layer.querySelector(".g-sugg").textContent = hint;
+    syncGhostScroll();
   }
 
   function applyPlugin(next) {
+    const changed = plugin !== next;
     plugin = next;
+    if (changed) {
+      const tool = tools.find((item) => item.name === plugin);
+      const formats = Array.isArray(tool?.formats) && tool.formats.length ? tool.formats : ["json"];
+      format = tool?.defaultFormat && formats.includes(tool.defaultFormat) ? tool.defaultFormat : formats[0];
+    }
+    $("#filter-panel").hidden = true;
+    const redisPanel = $("#redis-filter-panel");
+    if (redisPanel) redisPanel.hidden = true;
+    const filterBtn = $("#filter-btn");
+    const browseBtn = $("#browse-btn");
+    if (filterBtn) filterBtn.hidden = plugin !== "aerospike";
+    if (browseBtn) browseBtn.hidden = plugin !== "redis";
     renderFormats();
     renderComposer();
     updateContext();
@@ -690,6 +1000,12 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     format = next;
     renderFormats();
     if (pending) pending.format = next;
+  }
+
+  function cycleFormat() {
+    const tool = tools.find((item) => item.name === plugin);
+    const formats = Array.isArray(tool?.formats) && tool.formats.length ? tool.formats : ["json"];
+    setFormat(formats[(formats.indexOf(format) + 1) % formats.length]);
   }
 
   /* -------------------------------------------------------------- outputs */
@@ -707,7 +1023,7 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     }
     return out + esc(text.slice(last));
   }
-  const JSON_LINE_H = 19;
+  const JSON_LINE_H = 21;
   const JSON_OVERSCAN = 8;
   const JSON_INITIAL = 80;
   function jsonLinesFor(block, rows) {
@@ -728,13 +1044,13 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     const end = Math.min(lines.length, JSON_INITIAL);
     return `<pre class="json json-virt">${jsonWindowHTML(lines, 0, end, JSON_LINE_H)}</pre>`;
   }
-  function renderJsonWindow(scroller) {
-    const pre = scroller?.querySelector?.(":scope > pre.json-virt");
+  function renderVirtLines(scroller, selector, linesKey, probeSelector, renderSlice) {
+    const pre = scroller?.querySelector?.(selector);
     if (!pre) return;
-    const lines = blockForScroller(scroller)?._jsonLines;
+    const lines = blockForScroller(scroller)?.[linesKey];
     if (!lines) return;
     if (!pre._lineH) {
-      const probe = pre.querySelector(".json-line");
+      const probe = pre.querySelector(probeSelector);
       if (probe) pre._lineH = probe.getBoundingClientRect().height || JSON_LINE_H;
     }
     const lineH = pre._lineH || JSON_LINE_H;
@@ -743,22 +1059,33 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     const visible = Math.max(160, rect.height);
     const start = Math.max(0, Math.floor(hidden / lineH) - JSON_OVERSCAN);
     const end = Math.min(lines.length, Math.ceil((hidden + visible) / lineH) + JSON_OVERSCAN);
-    pre.innerHTML = jsonWindowHTML(lines, start, end, lineH);
+    pre.innerHTML = renderSlice(lines, start, end, lineH);
+  }
+  function renderJsonWindow(scroller) {
+    renderVirtLines(scroller, ":scope > pre.json-virt", "_jsonLines", ".json-line", jsonWindowHTML);
+  }
+  function renderRawWindow(scroller) {
+    renderVirtLines(scroller, ":scope > pre.raw-virt", "_rawLines", ".raw-line", rawWindowHTML);
   }
   function scheduleJsonWindow(scroller) {
     if (!scroller || scroller._jsonRaf) return;
     scroller._jsonRaf = requestAnimationFrame(() => { scroller._jsonRaf = 0; renderJsonWindow(scroller); });
   }
+  function scheduleRawWindow(scroller) {
+    if (!scroller || scroller._rawRaf) return;
+    scroller._rawRaf = requestAnimationFrame(() => { scroller._rawRaf = 0; renderRawWindow(scroller); });
+  }
   const CELL_MAX = 320;
-  function cell(value) {
+  function cell(value, rowIdx, colIdx) {
     if (value === null || value === undefined) return `<td class="cell-null">NULL</td>`;
-    if (typeof value === "number") return `<td class="cell-num">${value}</td>`;
-    if (typeof value === "boolean") return `<td class="cell-bool">${value}</td>`;
+    const attrs = ` data-row-idx="${rowIdx}" data-col-idx="${colIdx}"`;
+    if (typeof value === "number") return `<td class="cell-num"${attrs} title="Click to inspect value">${value}</td>`;
+    if (typeof value === "boolean") return `<td class="cell-bool"${attrs} title="Click to inspect value">${value}</td>`;
     const text = typeof value === "object" ? JSON.stringify(value) : String(value);
     if (text.length > CELL_MAX) {
-      return `<td class="cell-long" title="Truncated · switch to JSON for the full value">${esc(text.slice(0, CELL_MAX))}…</td>`;
+      return `<td class="cell-long"${attrs} title="Truncated · click to inspect full value">${esc(text.slice(0, CELL_MAX))}…</td>`;
     }
-    return `<td>${esc(text)}</td>`;
+    return `<td${attrs} title="Click to inspect value">${esc(text)}</td>`;
   }
   const FILTER_OPS = [
     { id: "contains", label: "contains" },
@@ -775,7 +1102,8 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
   const FILTER_OP = Object.fromEntries(FILTER_OPS.map((op) => [op.id, op]));
   const VALUELESS_OPS = new Set(["empty", "nempty"]);
   function tableView(block) {
-    if (!block.view) block.view = { sort: null, filters: [] };
+    if (!block.view) block.view = { sorts: [], filters: [] };
+    if (!Array.isArray(block.view.sorts)) block.view.sorts = [];
     if (!Array.isArray(block.view.filters)) block.view.filters = [];
     return block.view;
   }
@@ -850,19 +1178,25 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
         }),
       );
     }
-    if (view.sort) {
-      const column = keys.indexOf(view.sort.key);
-      if (column >= 0) {
-        const direction = view.sort.dir === "desc" ? -1 : 1;
-        const decorated = visible.map((item) => ({ ...item, key: naturalKey(item.row[column]) }));
+    if (view.sorts.length) {
+      const rules = view.sorts
+        .map((rule) => ({ col: keys.indexOf(rule.key), dir: rule.dir === "desc" ? -1 : 1 }))
+        .filter((rule) => rule.col >= 0);
+      if (rules.length) {
+        const decorated = visible.map((item) => ({ ...item, keys: rules.map((rule) => naturalKey(item.row[rule.col])) }));
         decorated.sort((a, b) => {
-          if (!a.key && !b.key) return a.index - b.index;
-          if (!a.key) return 1;
-          if (!b.key) return -1;
-          const order = a.key.num !== null && b.key.num !== null
-            ? a.key.num - b.key.num
-            : a.key.text < b.key.text ? -1 : a.key.text > b.key.text ? 1 : 0;
-          return order ? order * direction : a.index - b.index;
+          for (let idx = 0; idx < rules.length; idx++) {
+            const left = a.keys[idx];
+            const right = b.keys[idx];
+            if (!left && !right) continue;
+            if (!left) return 1;
+            if (!right) return -1;
+            const order = left.num !== null && right.num !== null
+              ? left.num - right.num
+              : left.text < right.text ? -1 : left.text > right.text ? 1 : 0;
+            if (order !== 0) return order * rules[idx].dir;
+          }
+          return a.index - b.index;
         });
         visible = decorated;
       }
@@ -871,7 +1205,7 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     block._meta = meta;
     return meta;
   }
-  const TABLE_ROW_H = 28;
+  const TABLE_ROW_H = 32;
   const TABLE_OVERSCAN = 6;
   const TABLE_INITIAL = 40;
   const TABLE_COPY_MAX = 10000;
@@ -883,7 +1217,7 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
   function tableWindowHTML(keys, rows, start, end, rowHeight) {
     if (!rows.length) return `<tr class="filter-empty"><td colspan="${keys.length}">No rows match these filters.</td></tr>`;
     return tableSpacer(keys.length, start * rowHeight)
-      + rows.slice(start, end).map((row) => `<tr>${keys.map((_, index) => cell(row[index])).join("")}</tr>`).join("")
+      + rows.slice(start, end).map((row, offset) => `<tr>${keys.map((_, index) => cell(row[index], start + offset, index)).join("")}</tr>`).join("")
       + tableSpacer(keys.length, (rows.length - end) * rowHeight);
   }
   function blockForScroller(scroller) {
@@ -924,31 +1258,40 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
         scroller.addEventListener("scroll", () => {
           scheduleTableWindow(scroller);
           scheduleJsonWindow(scroller);
+          scheduleRawWindow(scroller);
           syncTableFade(scroller);
         }, { passive: true });
       }
       if (scroller.querySelector(":scope > .result-table")) renderTableWindow(scroller);
       if (scroller.querySelector(":scope > pre.json-virt")) renderJsonWindow(scroller);
+      if (scroller.querySelector(":scope > pre.raw-virt")) renderRawWindow(scroller);
     });
   }
   function tableHeadHTML(keys, view) {
+    const multiSort = view.sorts.length > 1;
     return keys.map((key, column) => {
-      const active = view.sort && view.sort.key === key ? view.sort.dir : "";
+      const sortIndex = view.sorts.findIndex((rule) => rule.key === key);
+      const active = sortIndex >= 0 ? view.sorts[sortIndex].dir : "";
+      const orderText = multiSort && sortIndex >= 0 ? String(sortIndex + 1) : "";
       const filtered = Boolean(filterFor(view, key));
-      return `<th data-col="${column}"${active ? ` aria-sort="${active === "asc" ? "ascending" : "descending"}"` : ""}${filtered ? ` class="has-filter"` : ""}><button type="button" class="th-sort${active ? ` is-${active}` : ""}" data-sort-key="${esc(key)}" title="Sort by ${esc(key)}"><span>${esc(key)}</span>${icon("chevron", "i th-caret")}</button><button type="button" class="th-filter${filtered ? " on" : ""}" data-filter-key="${esc(key)}" title="Filter ${esc(key)}" aria-label="Filter ${esc(key)}" aria-expanded="false">${icon("filter")}</button></th>`;
+      return `<th data-col="${column}"${active ? ` aria-sort="${active === "asc" ? "ascending" : "descending"}"` : ""}${filtered ? ` class="has-filter"` : ""}><button type="button" class="th-sort${active ? ` is-${active}` : ""}" data-sort-key="${esc(key)}" title="Sort by ${esc(key)} (click to cycle asc / desc / off)"><span>${esc(key)}</span><span class="th-sort-order">${orderText}</span>${icon("chevron", "i th-caret")}</button><button type="button" class="th-filter${filtered ? " on" : ""}" data-filter-key="${esc(key)}" title="Filter ${esc(key)}" aria-label="Filter ${esc(key)}" aria-expanded="false">${icon("filter")}</button></th>`;
     }).join("");
   }
   function tableChipsHTML(meta, view) {
-    const active = view.filters.length > 0 || Boolean(view.sort);
+    const active = view.filters.length > 0 || view.sorts.length > 0;
     if (!active) return "";
     const chips = view.filters.map((filter) => {
       const op = FILTER_OP[filter.op] || FILTER_OP.contains;
       const value = VALUELESS_OPS.has(filter.op) ? "" : `<span class="chip-v">${esc(filter.value)}</span>`;
       return `<span class="tchip"><span class="chip-k">${esc(filter.key)}</span><span class="chip-o">${esc(op.label)}</span>${value}<button type="button" class="chip-x" data-chip-remove="${esc(filter.key)}" aria-label="Remove ${esc(filter.key)} filter">${icon("x")}</button></span>`;
     });
-    if (view.sort) {
-      chips.push(`<span class="tchip is-sort"><span class="chip-k">sort</span><span class="chip-v">${esc(view.sort.key)}</span><span class="chip-o">${view.sort.dir === "asc" ? "↑" : "↓"}</span><button type="button" class="chip-x" data-sort-clear aria-label="Clear sort">${icon("x")}</button></span>`);
-    }
+    const multiSort = view.sorts.length > 1;
+    view.sorts.forEach((sort, idx) => {
+      const label = multiSort ? `sort ${idx + 1}` : "sort";
+      const dragAttrs = multiSort ? ` draggable="true" tabindex="0" title="Drag or use ←/→ arrows to reorder sort priority"` : "";
+      const grip = multiSort ? `<span class="sort-grip" aria-hidden="true">⋮⋮</span>` : "";
+      chips.push(`<span class="tchip is-sort" data-sort-key="${esc(sort.key)}"${dragAttrs}>${grip}<span class="chip-k">${label}</span><span class="chip-v">${esc(sort.key)}</span><span class="chip-o">${sort.dir === "asc" ? "↑" : "↓"}</span><button type="button" class="chip-x" data-sort-clear="${esc(sort.key)}" aria-label="Clear ${esc(sort.key)} sort">${icon("x")}</button></span>`);
+    });
     const scope = view.filters.length
       ? `${compact(meta.rows.length)} matching of ${compact(meta.total)}`
       : `${compact(meta.total)} rows`;
@@ -969,73 +1312,111 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     if (root.matches?.(".result-body, .expand-body")) syncTableFade(root);
     $$(".result-body, .expand-body", root).forEach(syncTableFade);
   }
+  function tableScopesFor(block) {
+    if (!block) return [];
+    const scopes = [];
+    const card = $(`.result-card[data-id="${CSS.escape(block.id)}"]`);
+    if (card) scopes.push(card);
+    const modal = $("#expand-modal");
+    if (modal && !modal.hidden && modal.dataset.blockId === block.id) scopes.push(modal);
+    return scopes;
+  }
   function refreshTable(block, node) {
-    const scope = node.closest?.("#expand-modal") || node.closest?.(".result-card");
-    if (!scope) return;
+    const scopes = tableScopesFor(block);
+    if (!scopes.length && node) {
+      const fallback = node.closest?.("#expand-modal") || node.closest?.(".result-card");
+      if (fallback) scopes.push(fallback);
+    }
+    if (!scopes.length) return;
     const meta = tableRowsFor(block);
     const view = tableView(block);
-    const tbody = scope.querySelector(".result-table tbody");
-    if (!tbody) return;
-    const table = tbody.closest(".result-table");
-    const scroller = tbody.closest(".result-body, .expand-body");
-    tbody.innerHTML = tableWindowHTML(meta.keys, meta.rows, 0, Math.min(meta.rows.length, TABLE_INITIAL), table._rowH || TABLE_ROW_H);
-    if (scroller) scroller.scrollTop = 0;
     const chips = tableChipsHTML(meta, view);
-    const strip = scope.querySelector(".tbl-chips");
-    if (chips) {
-      if (strip) strip.outerHTML = chips;
-      else table.insertAdjacentHTML("beforebegin", chips);
-    } else if (strip) {
-      strip.remove();
-    }
-    table.classList.toggle("has-chips", Boolean(chips));
-    scope.querySelectorAll("th[data-col]").forEach((th) => {
-      const key = meta.keys[Number(th.dataset.col)];
-      const active = view.sort && view.sort.key === key ? view.sort.dir : "";
-      if (active) th.setAttribute("aria-sort", active === "asc" ? "ascending" : "descending");
-      else th.removeAttribute("aria-sort");
-      const btn = th.querySelector(".th-sort");
-      if (btn) {
-        btn.classList.toggle("is-asc", active === "asc");
-        btn.classList.toggle("is-desc", active === "desc");
+    const multiSort = view.sorts.length > 1;
+    suppressFilterScroll = true;
+    scopes.forEach((scope) => {
+      const tbody = scope.querySelector(".result-table tbody");
+      if (!tbody) return;
+      const table = tbody.closest(".result-table");
+      const scroller = tbody.closest(".result-body, .expand-body");
+      tbody.innerHTML = tableWindowHTML(meta.keys, meta.rows, 0, Math.min(meta.rows.length, TABLE_INITIAL), table._rowH || TABLE_ROW_H);
+      if (scroller) scroller.scrollTop = 0;
+      const strip = scope.querySelector(".tbl-chips");
+      if (chips) {
+        if (strip) strip.outerHTML = chips;
+        else table.insertAdjacentHTML("beforebegin", chips);
+      } else if (strip) {
+        strip.remove();
       }
-      const filtered = Boolean(filterFor(view, key));
-      th.classList.toggle("has-filter", filtered);
-      th.querySelector(".th-filter")?.classList.toggle("on", filtered);
+      table.classList.toggle("has-chips", Boolean(chips));
+      scope.querySelectorAll("th[data-col]").forEach((th) => {
+        const key = meta.keys[Number(th.dataset.col)];
+        const sortIndex = view.sorts.findIndex((rule) => rule.key === key);
+        const active = sortIndex >= 0 ? view.sorts[sortIndex].dir : "";
+        if (active) th.setAttribute("aria-sort", active === "asc" ? "ascending" : "descending");
+        else th.removeAttribute("aria-sort");
+        const btn = th.querySelector(".th-sort");
+        if (btn) {
+          btn.classList.toggle("is-asc", active === "asc");
+          btn.classList.toggle("is-desc", active === "desc");
+          const orderEl = btn.querySelector(".th-sort-order");
+          if (orderEl) orderEl.textContent = multiSort && sortIndex >= 0 ? String(sortIndex + 1) : "";
+        }
+        const filtered = Boolean(filterFor(view, key));
+        th.classList.toggle("has-filter", filtered);
+        th.querySelector(".th-filter")?.classList.toggle("on", filtered);
+      });
+      syncTableFade(scroller);
+      renderTableWindow(scroller);
     });
-    syncTableFade(scroller);
-    renderTableWindow(scroller);
+    if (filterPopover?.anchor && document.contains(filterPopover.anchor)) {
+      filterPopover.rect = filterPopover.anchor.getBoundingClientRect();
+    }
+    requestAnimationFrame(() => { suppressFilterScroll = false; });
+  }
+  function markdownCell(text) {
+    return String(text ?? "").replace(/[\t\r\n]+/g, " ").replace(/\|/g, "\\|");
   }
   function tableCopyText(block) {
-    const meta = block._meta || tableRowsFor(block);
-    const rows = meta.rows.slice(0, TABLE_COPY_MAX);
-    return JSON.stringify(rows.map((row) => Object.fromEntries(meta.keys.map((key, index) => [key, row[index]]))), null, 2);
+    const meta = tableRowsFor(block);
+    if (!meta.keys.length) return "";
+    const header = `| ${meta.keys.map(markdownCell).join(" | ")} |`;
+    const divider = `| ${meta.keys.map(() => "---").join(" | ")} |`;
+    const rows = meta.rows.slice(0, TABLE_COPY_MAX).map((row) =>
+      `| ${meta.keys.map((_, index) => markdownCell(cellText(row[index]))).join(" | ")} |`,
+    );
+    return [header, divider, ...rows].join("\n");
   }
   function rowCount(block) {
     if (typeof block.count === "number" && block.count > 0) return block.count;
     const output = block.output || {};
     if (output.kind === "table" && Array.isArray(output.rows)) return output.rows.length;
+    if (output.kind === "json" && output.preview !== undefined && output.preview !== null) {
+      return Array.isArray(output.preview) ? output.preview.length : 1;
+    }
+    if (output.kind === "raw" && String(output.text || "").trim()) return 1;
     return Array.isArray(block.rows) ? block.rows.length : 0;
   }
 
-  function bodyFor(block, full = false) {
+  function bodyFor(block) {
     if (block.error) {
       return `<div class="error-body"><span class="error-icon">${icon("alert")}</span><p>${esc(block.error.message)}<span>${esc(block.error.hint || "")}</span></p></div>`;
     }
     const output = block.output || {};
     if (output.kind === "table") return tablePayloadBody(block);
-    if (output.kind === "raw") return rawTextBody(output.text, full);
+    if (output.kind === "raw") return rawTextBody(block, output.text);
     if (output.kind === "browse") return browseBody(output.browse);
     if (Array.isArray(output.preview)) return jsonBody(block, output.preview);
-    return jsonTextBody(output.text, full);
+    return jsonTextBody(block, output.text);
   }
   function resultCard(block, enter = false) {
     const isRedis = block.tool === "redis";
     const count = rowCount(block);
     const countText = block.error ? "0 rows" : block.countLabel || `${compact(count)} ${count === 1 ? "row" : "rows"}`;
-    return `<article class="result-card${block.error ? " is-error" : ""}${enter ? " is-new" : ""}" data-id="${block.id}" data-tool="${block.tool}">
+    const collapsed = Boolean(block.collapsed);
+    return `<article class="result-card${block.error ? " is-error" : ""}${enter ? " is-new" : ""}${collapsed ? " is-collapsed" : ""}" data-id="${block.id}" data-tool="${block.tool}">
       <span class="result-rail"></span>
       <div class="result-head">
+        <button type="button" class="icon-btn result-fold" data-action="fold" data-id="${block.id}" aria-label="${collapsed ? "Expand result body" : "Collapse result body"}" aria-expanded="${!collapsed}" title="Collapse or expand">${icon("chevron")}</button>
         <span class="tool-orb ${isRedis ? "orb-redis" : "orb-aerospike"}">${isRedis ? "R" : "AS"}</span>
         <div class="result-query"><code>${esc(block.query)}</code><small>${block.duration} ms · ${esc(block.format)} · ${esc(block.time)}</small></div>
         <div class="result-badges">
@@ -1124,6 +1505,18 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     return `SELECT * FROM ${ns}.${set}${pk ? ` WHERE PK = "${pk}"` : ""} LIMIT ${limit}`;
   }
 
+  function setComposerReadyStatus() {
+    const status = $("#composer-status");
+    if (!status) return;
+    const stage = active?.environment === "stage";
+    const stagedCount = plugin === "aerospike"
+      ? filters.filter((filter) => filter.bin.trim() && String(filter.value).trim()).length
+      : 0;
+    const modeText = stage ? "stage (read/write)" : "read-only";
+    const prefix = stagedCount ? `${stagedCount} filter${stagedCount > 1 ? "s" : ""} staged` : "Ready";
+    status.innerHTML = `<span class="dot ${stage ? "warn" : "ok"}"></span>${prefix} · ${modeText}`;
+  }
+
   function setRunning(next) {
     running = next;
     const btn = $("#run-btn");
@@ -1134,10 +1527,11 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     cancelAnimationFrame(burnRaf);
     if (next) {
       burnStart = performance.now();
-      status.innerHTML = `<span class="dot warn"></span>Executing · ${plugin === "redis" ? "allow-listed command" : "scan in progress"}<span class="burn-clock" id="burn-clock">T+0.0s</span>`;
+      const stage = active?.environment === "stage";
+      status.innerHTML = `<span class="dot warn"></span>Executing · ${plugin === "redis" ? (stage ? "command in progress" : "allow-listed command") : "scan in progress"}<span class="burn-clock" id="burn-clock">T+0.0s</span>`;
       burnRaf = requestAnimationFrame(tickBurn);
     } else {
-      status.innerHTML = `<span class="dot ok"></span>Ready · read-only`;
+      setComposerReadyStatus();
     }
   }
 
@@ -1181,9 +1575,11 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
 
   function flashCopy(btn) {
     if (!btn || btn.classList.contains("is-copied")) return;
+    const orig = btn.innerHTML;
+    const hasLabel = Boolean(btn.querySelector("span"));
     btn.classList.add("is-copied");
-    btn.innerHTML = icon("check");
-    setTimeout(() => { btn.classList.remove("is-copied"); btn.innerHTML = icon("copy"); }, 1200);
+    btn.innerHTML = hasLabel ? `${icon("check")}<span>Copied</span>` : icon("check");
+    setTimeout(() => { btn.classList.remove("is-copied"); btn.innerHTML = orig; }, 1200);
   }
 
   function copyToClipboard(text) {
@@ -1233,13 +1629,13 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
       return;
     }
     if (performance.now() < cancelGuardUntil) return;
+    if (!active) {
+      toast("error", "No connection selected", "Choose a connection before running a query.");
+      return;
+    }
     const query = composeQuery();
     if (!query) {
       toast("error", "Nothing to run", plugin === "redis" ? "Enter a read command first." : "Choose a namespace and set first.");
-      return;
-    }
-    if (!active) {
-      toast("error", "No connection selected", "Choose a connection before running a query.");
       return;
     }
     syncActiveFromInputs();
@@ -1260,7 +1656,7 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
       const block = blockFromResponse(data, request);
       blocks.push(block);
       appendBlock(block);
-      addHistory(block);
+      addHistory(block, request);
       updateStats(block);
       if (block.error) toast("error", "Query failed", block.error.message);
       else toast("success", "Query complete", `${compact(block.count)} rows in ${block.duration} ms.`);
@@ -1276,7 +1672,7 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
         };
         blocks.push(block);
         appendBlock(block);
-        addHistory(block);
+        addHistory(block, request);
         toast("error", "Query failed", error.message || "Network error");
       }
     } finally {
@@ -1287,13 +1683,19 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     }
   }
 
-  function updateStats(block) {
-    $("#stat-rows").textContent = compact(rowCount(block));
+  function updateTelemetry() {
     const total = history.length;
     const ok = history.filter((item) => item.ok).length;
     const success = total ? ((ok / total) * 100).toFixed(1) : "100";
-    $('[data-telemetry="queries"]').textContent = String(total);
-    $('[data-telemetry="success"]').textContent = success;
+    const queriesEl = $('[data-telemetry="queries"]');
+    const successEl = $('[data-telemetry="success"]');
+    if (queriesEl) queriesEl.textContent = String(total);
+    if (successEl) successEl.textContent = success;
+  }
+
+  function updateStats(block) {
+    $("#stat-rows").textContent = compact(rowCount(block));
+    updateTelemetry();
   }
 
   /* -------------------------------------------------------------- history */
@@ -1325,47 +1727,24 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
         group = g;
         html += `<div class="history-group">${g}</div>`;
       }
-      html += `<button type="button" class="hist-item" data-history-id="${esc(h.id)}" style="grid-template-columns: 27px minmax(0, 1fr) auto; align-items:center;">
-        <span class="hist-badge ${esc(h.tool)}">${h.tool === "redis" ? "R" : "AS"}</span>
-        <span class="hist-copy" style="min-width:0;"><span class="hist-cmd">${esc(h.cmd)}</span>
-          <span class="hist-meta"><span class="${h.ok ? "ok" : "bad"}">${h.ok ? "ok" : "error"}</span>· ${h.rows} ${h.rows === 1 ? "row" : "rows"}</span></span>
-        <span class="hist-actions" style="display:flex;gap:4px;align-items:center;">
-          <button type="button" class="icon-btn" title="Copy query" data-action="copy-history" data-cmd="${esc(h.cmd)}"><svg class="i"><use href="#i-copy"/></svg></button>
-          <button type="button" class="icon-btn" title="Rerun" data-action="rerun-history" data-history-id="${esc(h.id)}"><svg class="i"><use href="#i-refresh"/></svg></button>
-          <button type="button" class="icon-btn" title="Expand" data-action="restore-history" data-history-id="${esc(h.id)}"><svg class="i"><use href="#i-expand"/></svg></button>
+      const relTime = historyTime(h.createdAt);
+      html += `<div class="hist-item" data-history-id="${esc(h.id)}">
+        <button type="button" class="hist-main" data-action="restore-history" data-history-id="${esc(h.id)}">
+          <span class="hist-badge ${esc(h.tool)}">${h.tool === "redis" ? "R" : "AS"}</span>
+          <span class="hist-copy"><span class="hist-cmd" title="${esc(h.cmd)}">${esc(h.cmd)}</span>
+            <span class="hist-meta"><span class="${h.ok ? "ok" : "bad"}">${h.ok ? "ok" : "error"}</span>· ${h.rows} ${h.rows === 1 ? "row" : "rows"}${relTime ? ` · <span class="hist-time">${esc(relTime)}</span>` : ""}</span></span>
+        </button>
+        <span class="hist-actions">
+          <button type="button" class="icon-btn" title="Copy query" aria-label="Copy query" data-action="copy-history" data-cmd="${esc(h.cmd)}">${icon("copy")}</button>
+          <button type="button" class="icon-btn" title="Rerun query" aria-label="Rerun query" data-action="rerun-history" data-history-id="${esc(h.id)}">${icon("refresh")}</button>
         </span>
-      </button>`;
+      </div>`;
     });
     host.innerHTML = html;
     $("#history-count").textContent = String(history.length);
-
-    // Attach event listeners for history actions
-    host.querySelectorAll("[data-action='copy-history']").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        copyToClipboard(btn.dataset.cmd);
-      });
-    });
-    host.querySelectorAll("[data-action='rerun-history']").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const entry = history.find((h) => h.id === btn.dataset.historyId);
-        if (entry) {
-          restoreHistory(entry);
-          runQuery();
-        }
-      });
-    });
-    host.querySelectorAll("[data-action='restore-history']").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const entry = history.find((h) => h.id === btn.dataset.historyId);
-        if (entry) restoreHistory(entry);
-      });
-    });
   }
 
-  function addHistory(block) {
+  function addHistory(block, request = null) {
     history.unshift({
       id: newID(),
       tool: block.tool,
@@ -1375,18 +1754,23 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
       rows: block.error ? 0 : rowCount(block),
       ok: !block.error,
       connectionId: block.connectionId,
+      metadata: block.tool === "aerospike" ? Boolean($("#q-meta")?.checked) : false,
+      filters: block.tool === "aerospike" ? filters.map((item) => ({ ...item })) : [],
+      state: request ? { ...request } : null,
     });
     if (history.length > 100) history.pop();
+    persistHistory();
+    updateTelemetry();
     if ($("#panel-history").hidden === false) renderHistory();
     $("#history-count").textContent = String(history.length);
   }
 
-  function restoreHistory(entry) {
-    if (!entry) return;
+  function restoreHistory(entry, { quiet = false } = {}) {
+    if (!entry) return false;
     if (entry.connectionId && conns.some((conn) => conn.id === entry.connectionId)) selectConnection(entry.connectionId, true);
     else if (active?.tool !== entry.tool) {
       toast("info", "Pick a matching connection", "This history entry belongs to another engine.");
-      return;
+      return false;
     }
     if (entry.tool === "redis") {
       const input = $("#q-redis");
@@ -1408,13 +1792,23 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
         set.value = match[2];
         namespace.dispatchEvent(new Event("change", { bubbles: true }));
         set.dispatchEvent(new Event("change", { bubbles: true }));
-        updateContext();
       }
       if ($("#q-pk")) $("#q-pk").value = primaryKey ? primaryKey[1] : "";
       if ($("#q-limit") && limit) $("#q-limit").value = limit[1];
+      if ($("#q-meta") && typeof entry.metadata === "boolean") $("#q-meta").checked = entry.metadata;
+      if (Array.isArray(entry.filters)) {
+        filters = entry.filters.map((item) => ({ ...item }));
+        const activeCount = filters.filter((f) => f.bin.trim() && String(f.value).trim()).length;
+        $("#filter-count").textContent = String(activeCount);
+        $("#filter-count").hidden = activeCount === 0;
+        renderFilters();
+      }
+      updateContext();
+      setComposerReadyStatus();
     }
     if (entry.format) setFormat(entry.format);
-    toast("info", "History restored", "Composer is ready — press Run to replay.");
+    if (!quiet) toast("info", "History restored", "Composer is ready — press Run to replay.");
+    return true;
   }
 
   /* --------------------------------------------------------------- filters */
@@ -1455,12 +1849,13 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
         const operatorOptions = operators
           .map((item) => `<option value="${esc(item.value)}" ${item.value === f.op ? "selected" : ""}>${esc(item.label || item.value)}</option>`)
           .join("");
+        const valuePlaceholder = f.op === "like" || f.op === "not_like" ? "e.g. *alice* or user_%" : "value";
         const row = `<div class="cond-row" data-i="${i}">
           <button type="button" class="logic-chip" data-act="connector" title="Toggle AND / OR">${f.connector}</button>
           <input class="cond-bin" data-k="bin" value="${esc(f.bin)}" placeholder="bin name" aria-label="Bin" autocomplete="off" spellcheck="false">
           <select data-k="type" aria-label="Bin type">${typeOptions}</select>
           <select data-k="op" aria-label="Operator">${operatorOptions}</select>
-          <input class="cond-value" data-k="value" value="${esc(f.value)}" aria-label="Value" autocomplete="off" spellcheck="false">
+          <input class="cond-value" data-k="value" value="${esc(f.value)}" placeholder="${valuePlaceholder}" aria-label="Value" autocomplete="off" spellcheck="false">
           <button type="button" class="cond-remove" data-act="remove" aria-label="Remove condition">${icon("x")}</button>
         </div>`;
         return f.group ? `<div class="cond-group-note">${icon("layers")}Nested group</div><div class="cond-sub">${row}</div>` : row;
@@ -1482,24 +1877,25 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     $("#filter-count").hidden = n === 0;
     $("#filter-panel").hidden = true;
     updateContext();
-    $("#composer-status").innerHTML = `<span class="dot ok"></span>${n ? `${n} filter${n > 1 ? "s" : ""} staged · read-only` : "Ready · read-only"}`;
+    setComposerReadyStatus();
     if (n) toast("success", "Expression applied", `${n} condition${n > 1 ? "s" : ""} will run before the scan.`);
   }
   $("#filter-btn").addEventListener("click", () => {
-    if (plugin === "redis") {
-      const panel = $("#redis-filter-panel");
-      if (!panel) {
-        createRedisFilterPanel();
-      } else {
-        panel.hidden = !panel.hidden;
-      }
-      return;
-    }
+    if (plugin !== "aerospike") return;
     const panel = $("#filter-panel");
     panel.hidden = !panel.hidden;
     if (!panel.hidden) {
       if (!filters.length) filters.push(defaultFilter(false));
       renderFilters();
+    }
+  });
+  $("#browse-btn")?.addEventListener("click", () => {
+    if (plugin !== "redis") return;
+    const panel = $("#redis-filter-panel");
+    if (!panel) {
+      createRedisFilterPanel();
+    } else {
+      panel.hidden = !panel.hidden;
     }
   });
   $("#close-filter").addEventListener("click", () => { $("#filter-panel").hidden = true; });
@@ -1578,7 +1974,6 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     if (!conn) return;
     if (active?.id !== conn.id) optionCache = { namespaces: [], sets: [] };
     active = conn;
-    plugin = conn.tool || plugin;
     connState = activeConnectionIDs.has(conn.id) ? "reachable" : "disconnected";
     $("#active-conn-name").textContent = conn.name || "New connection";
     $("#active-env").textContent = envLabel(conn.environment);
@@ -1601,13 +1996,27 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     if (!quiet && conn.preset && conn.host && conn.port && connState === "disconnected") connectActive(true);
   }
   $("#connection-list").addEventListener("click", (event) => {
+    const toggle = event.target.closest("[data-profile-toggle]");
+    if (toggle) {
+      const profile = toggle.dataset.profileToggle;
+      const list = toggle.closest(".conn-group")?.querySelector(".conn-group-list");
+      const nextCollapsed = toggle.getAttribute("aria-expanded") !== "false";
+      setProfileCollapsed(localStorage, profile, nextCollapsed);
+      toggle.setAttribute("aria-expanded", String(!nextCollapsed));
+      if (list) list.hidden = nextCollapsed;
+      return;
+    }
     const card = event.target.closest(".conn-card");
     if (card) selectConnection(card.dataset.connId);
   });
   $("#conn-filter").addEventListener("click", (event) => {
     const btn = event.target.closest("button[data-filter]");
     if (!btn) return;
-    $$("#conn-filter button").forEach((b) => b.classList.toggle("is-active", b === btn));
+    $$("#conn-filter button").forEach((b) => {
+      const on = b === btn;
+      b.classList.toggle("is-active", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
     connectionFilter = btn.dataset.filter;
     renderConnectionRail();
   });
@@ -1620,17 +2029,156 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     $("#conn-name").focus();
     $("#conn-name").select();
   });
-  $("#rail-sort").addEventListener("click", () => {
-    connectionSort = connectionSort === "name" ? "default" : "name";
-    renderConnectionRail();
-    toast("info", connectionSort === "name" ? "Sorted by name" : "Preset order restored", "Connection rail updated.");
+  $("#save-connection")?.addEventListener("click", () => {
+    if (!active) return;
+    if (active.preset) {
+      toast("info", "Preset is read-only", "Duplicate it to save a custom copy.");
+      return;
+    }
+    syncActiveFromInputs();
+    if (!active.name || !active.host) {
+      toast("error", "Missing details", "Connection name and host are required to save.");
+      openInspector("connection");
+      (!active.name ? $("#conn-name") : $("#conn-host")).focus();
+      return;
+    }
+    if (!active.port) active.port = active.tool === "redis" ? "6379" : "3000";
+    const copy = {
+      id: active.id,
+      name: active.name,
+      tool: active.tool,
+      host: active.host,
+      port: active.port,
+      mode: active.mode || "single",
+      environment: active.environment === "stage" ? "stage" : "prod",
+      fields: { ...(active.fields || {}) },
+      profile: "saved",
+      preset: false,
+    };
+    const index = savedConnections.findIndex((item) => item.id === copy.id);
+    if (index >= 0) savedConnections[index] = copy;
+    else savedConnections.unshift(copy);
+    if (active === manual) manualDraft = false;
+    persistSavedConnections();
+    rebuildConnections();
+    selectConnection(copy.id, true);
+    toast("success", "Connection saved", `${copy.name} stored in your browser.`);
   });
-  $("#rail-settings").addEventListener("click", () => openInspector("connection"));
+  $("#duplicate-connection")?.addEventListener("click", () => {
+    if (!active) return;
+    syncActiveFromInputs();
+    const copy = {
+      id: newID(),
+      name: `${active.name || "Connection"} copy`,
+      tool: active.tool,
+      host: active.host || "",
+      port: active.port || (active.tool === "redis" ? "6379" : "3000"),
+      mode: active.mode || "single",
+      environment: active.environment === "stage" ? "stage" : "prod",
+      fields: { ...(active.fields || {}) },
+      profile: "saved",
+      preset: false,
+    };
+    savedConnections.unshift(copy);
+    persistSavedConnections();
+    rebuildConnections();
+    selectConnection(copy.id, true);
+    openInspector("connection");
+    $("#conn-name").focus();
+    $("#conn-name").select();
+    toast("success", "Connection duplicated", `${copy.name} created.`);
+  });
+  $("#delete-connection")?.addEventListener("click", () => {
+    if (!active || active.preset) return;
+    const removedName = active.name || "Connection";
+    const removedId = active.id;
+    savedConnections = savedConnections.filter((item) => item.id !== removedId);
+    if (active === manual) manualDraft = false;
+    persistSavedConnections();
+    rebuildConnections();
+    const next = conns[0] || null;
+    if (!next) {
+      active = null;
+      connState = "disconnected";
+      renderAdvancedFields();
+      renderConnectionRail();
+      updateConnectionUI();
+    } else {
+      selectConnection(next.id, true);
+    }
+    toast("info", "Connection deleted", `${removedName} was removed.`);
+  });
 
   /* -------------------------------------------------------------- panels */
+  const DEFAULT_INSPECTOR_W = 332;
+  const MIN_INSPECTOR_W = 280;
   const wide = () => !window.matchMedia("(max-width: 820px)").matches;
+  const maxInspectorWidth = () => Math.max(360, Math.min(840, window.innerWidth - 340));
+  const clampInspectorWidth = (width) => {
+    const n = Number(width);
+    if (!Number.isFinite(n)) return DEFAULT_INSPECTOR_W;
+    return Math.round(Math.max(MIN_INSPECTOR_W, Math.min(maxInspectorWidth(), n)));
+  };
+  let inspectorWidth = DEFAULT_INSPECTOR_W;
+  function applyInspectorWidth(width) {
+    inspectorWidth = clampInspectorWidth(width);
+    const ws = $("#workspace");
+    if (ws) ws.style.setProperty("--inspector-w", `${inspectorWidth}px`);
+    const resizer = $("#inspector-resizer");
+    if (resizer) {
+      resizer.setAttribute("aria-valuemax", String(maxInspectorWidth()));
+      resizer.setAttribute("aria-valuenow", String(inspectorWidth));
+    }
+    moveIndicator();
+  }
+  function loadPanelLayout() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) || "null");
+      return saved && typeof saved === "object"
+        ? {
+          railClosed: Boolean(saved.railClosed),
+          inspectorClosed: Boolean(saved.inspectorClosed),
+          inspectorWidth: Number.isFinite(Number(saved.inspectorWidth)) ? clampInspectorWidth(saved.inspectorWidth) : DEFAULT_INSPECTOR_W,
+        }
+        : { railClosed: false, inspectorClosed: false, inspectorWidth: DEFAULT_INSPECTOR_W };
+    } catch {
+      return { railClosed: false, inspectorClosed: false, inspectorWidth: DEFAULT_INSPECTOR_W };
+    }
+  }
+  function savePanelLayout() {
+    const ws = $("#workspace");
+    if (!ws) return;
+    try {
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify({
+        railClosed: ws.classList.contains("rail-closed"),
+        inspectorClosed: ws.classList.contains("inspector-closed"),
+        inspectorWidth,
+      }));
+    } catch {
+      return;
+    }
+  }
+  function syncPanelAria() {
+    const ws = $("#workspace");
+    if (!ws) return;
+    const isNarrow = window.matchMedia("(max-width: 820px)").matches;
+    const isTablet = window.matchMedia("(max-width: 1024px)").matches;
+    const railOpen = isNarrow ? ws.classList.contains("rail-open") : !ws.classList.contains("rail-closed");
+    const inspectorOpen = isTablet ? ws.classList.contains("inspector-open") : !ws.classList.contains("inspector-closed");
+    const railBtn = $("#rail-toggle");
+    const inspBtn = $("#inspector-toggle");
+    if (railBtn) {
+      railBtn.setAttribute("aria-expanded", String(railOpen));
+      railBtn.setAttribute("aria-label", railOpen ? "Hide connections rail" : "Show connections rail");
+    }
+    if (inspBtn) {
+      inspBtn.setAttribute("aria-expanded", String(inspectorOpen));
+      inspBtn.setAttribute("aria-label", inspectorOpen ? "Hide settings panel" : "Show settings panel");
+    }
+  }
   function closeMobilePanels() {
     $("#workspace").classList.remove("rail-open", "inspector-open");
+    syncPanelAria();
   }
   function openInspector(tab = "connection") {
     if (window.matchMedia("(max-width: 1024px)").matches) {
@@ -1639,19 +2187,23 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     } else {
       $("#workspace").classList.remove("inspector-open");
       $("#workspace").classList.remove("inspector-closed");
+      savePanelLayout();
     }
     setTab(tab);
+    syncPanelAria();
   }
   $("#rail-toggle").addEventListener("click", () => {
     const ws = $("#workspace");
     if (wide()) {
       ws.classList.remove("rail-open");
       ws.classList.toggle("rail-closed");
+      savePanelLayout();
     } else {
       ws.classList.remove("rail-closed");
       ws.classList.toggle("rail-open");
       ws.classList.remove("inspector-open");
     }
+    syncPanelAria();
   });
   $("#inspector-toggle").addEventListener("click", () => {
     const ws = $("#workspace");
@@ -1662,15 +2214,72 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     } else {
       ws.classList.remove("inspector-open");
       ws.classList.toggle("inspector-closed");
+      savePanelLayout();
+    }
+    syncPanelAria();
+  });
+  $("#inspector-close").addEventListener("click", () => {
+    const ws = $("#workspace");
+    if (window.matchMedia("(max-width: 1024px)").matches) {
+      closeMobilePanels();
+    } else {
+      ws.classList.add("inspector-closed");
+      savePanelLayout();
+      syncPanelAria();
     }
   });
-  $("#inspector-close").addEventListener("click", closeMobilePanels);
   $("#scrim").addEventListener("click", closeMobilePanels);
+  const resizer = $("#inspector-resizer");
+  if (resizer) {
+    let drag = null;
+    const stopDrag = () => {
+      if (!drag) return;
+      drag = null;
+      resizer.classList.remove("is-dragging");
+      document.body.classList.remove("is-resizing-panel");
+      savePanelLayout();
+    };
+    resizer.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || window.matchMedia("(max-width: 1024px)").matches) return;
+      event.preventDefault();
+      const panelWidth = $("#inspector")?.getBoundingClientRect().width || inspectorWidth;
+      drag = { startX: event.clientX, startWidth: panelWidth };
+      resizer.classList.add("is-dragging");
+      document.body.classList.add("is-resizing-panel");
+      resizer.setPointerCapture?.(event.pointerId);
+    });
+    resizer.addEventListener("pointermove", (event) => {
+      if (!drag) return;
+      applyInspectorWidth(drag.startWidth + (drag.startX - event.clientX));
+    });
+    resizer.addEventListener("pointerup", stopDrag);
+    resizer.addEventListener("pointercancel", stopDrag);
+    resizer.addEventListener("dblclick", () => {
+      applyInspectorWidth(DEFAULT_INSPECTOR_W);
+      savePanelLayout();
+    });
+    resizer.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        applyInspectorWidth(inspectorWidth + 24);
+        savePanelLayout();
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        applyInspectorWidth(inspectorWidth - 24);
+        savePanelLayout();
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        applyInspectorWidth(DEFAULT_INSPECTOR_W);
+        savePanelLayout();
+      }
+    });
+  }
   window.addEventListener("resize", () => {
-    moveIndicator();
+    applyInspectorWidth(inspectorWidth);
     const ws = $("#workspace");
     if (!window.matchMedia("(max-width: 820px)").matches) ws.classList.remove("rail-open");
     if (!window.matchMedia("(max-width: 1024px)").matches) ws.classList.remove("inspector-open");
+    syncPanelAria();
   });
 
   /* --------------------------------------------------------- connect flow */
@@ -1689,6 +2298,7 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
       active.port = $("#conn-port").value.trim();
     }
     $("#hero-host").textContent = `${$("#conn-host").value || "—"}:${$("#conn-port").value || "—"} · ${modeLabel($("#conn-mode").value)}`;
+    renderConnectionRail();
   };
   $("#conn-host").addEventListener("input", syncEndpoint);
   $("#conn-port").addEventListener("input", syncEndpoint);
@@ -1715,119 +2325,195 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     syncEndpoint();
   });
   $("#conn-mode").addEventListener("change", syncEndpoint);
-
-  /* -------------------------------------------------------------- palette */
-  const palette = $("#cmdk");
-  let paletteItems = [];
-  let paletteIndex = 0;
-  function buildPalette() {
-    const items = [
-      { group: "Actions", title: "Run query", sub: "Execute the current composer query", icon: "play", keys: ["⌘", "↵"], run: runQuery },
-      { group: "Actions", title: "Clear console", sub: "Remove all result blocks", icon: "trash", keys: [], run: clearOutputs },
-      { group: "Actions", title: "Toggle theme", sub: "Switch void / dawn palette", icon: "moon", keys: [], run: () => $("#theme-toggle").click() },
-      { group: "Actions", title: "Toggle connections rail", sub: "Show or hide saved connections", icon: "panel-left", keys: [], run: () => $("#rail-toggle").click() },
-      { group: "Actions", title: "Toggle inspector", sub: "Connection settings and history", icon: "panel-right", keys: [], run: () => $("#inspector-toggle").click() },
-      { group: "Actions", title: "Open history", sub: "Search the last 100 commands", icon: "history", keys: [], run: () => openInspector("history") },
-      { group: "Actions", title: "Build expression filter", sub: "Native Aerospike conditions", icon: "filter", keys: [], run: () => {
-        if (active?.tool !== "aerospike") {
-          toast("info", "Pick an Aerospike connection", "Filters use native Aerospike expressions.");
-          return;
-        }
-        $("#filter-panel").hidden = false;
-        renderFilters();
-      } },
-    ];
-    conns.forEach((c) => {
-      items.push({
-        group: "Connections",
-        title: `Connect · ${c.name || "New connection"}`,
-        sub: `${c.tool} · ${c.host || "—"} · ${envLabel(c.environment)}`,
-        icon: c.tool === "redis" ? "terminal" : "db",
-        keys: [],
-        run: () => { selectConnection(c.id); openInspector("connection"); },
-      });
-    });
-    return items;
-  }
-  function renderPalette() {
-    const term = $("#cmdk-input").value.trim().toLowerCase();
-    const all = buildPalette();
-    paletteItems = all.filter((i) => `${i.title} ${i.sub} ${i.group}`.toLowerCase().includes(term));
-    if (paletteIndex >= paletteItems.length) paletteIndex = 0;
-    const list = $("#cmdk-list");
-    if (!paletteItems.length) {
-      list.innerHTML = "";
-      $("#cmdk-empty").hidden = false;
-      return;
-    }
-    $("#cmdk-empty").hidden = true;
-    let lastGroup = "";
-    list.innerHTML = paletteItems
-      .map((item, i) => {
-        let head = "";
-        if (item.group !== lastGroup) {
-          lastGroup = item.group;
-          head = `<div class="palette-group">${item.group}</div>`;
-        }
-        return `${head}<button type="button" class="palette-item${i === paletteIndex ? " is-selected" : ""}" data-i="${i}" role="option" aria-selected="${i === paletteIndex}">
-          <span class="p-icon">${icon(item.icon)}</span>
-          <span class="p-copy"><strong>${esc(item.title)}</strong><small>${esc(item.sub)}</small></span>
-          ${item.keys.length ? `<span class="keycap-group">${item.keys.map((k) => `<kbd>${k}</kbd>`).join("")}</span>` : ""}
-        </button>`;
-      })
-      .join("");
-  }
-  function openPalette() {
-    palette.hidden = false;
-    $("#cmdk-input").value = "";
-    paletteIndex = 0;
-    renderPalette();
-    setTimeout(() => $("#cmdk-input").focus(), 30);
-  }
-  function closePalette() {
-    palette.hidden = true;
-  }
-  function paletteChoose() {
-    const item = paletteItems[paletteIndex];
-    if (!item) return;
-    closePalette();
-    item.run();
-  }
-  $("#cmdk-open").addEventListener("click", openPalette);
-  $("#cmdk-input").addEventListener("input", () => { paletteIndex = 0; renderPalette(); });
-  $("#cmdk-input").addEventListener("keydown", (event) => {
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      if (!paletteItems.length) return;
-      paletteIndex = (paletteIndex + (event.key === "ArrowDown" ? 1 : -1) + paletteItems.length) % paletteItems.length;
-      renderPalette();
-      $$(".palette-item")[paletteIndex]?.scrollIntoView({ block: "nearest" });
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      paletteChoose();
-    } else if (event.key === "Escape") {
-      closePalette();
-    }
+  $("#conn-env")?.addEventListener("change", (event) => {
+    if (!active || active.preset) return;
+    active.environment = event.target.value === "stage" ? "stage" : "prod";
+    $("#active-env").textContent = envLabel(active.environment);
+    updateConnectionUI();
+    updateContext();
+    renderConnectionRail();
   });
-  $("#cmdk-list").addEventListener("click", (event) => {
-    const item = event.target.closest(".palette-item");
-    if (!item) return;
-    paletteIndex = Number(item.dataset.i);
-    paletteChoose();
-  });
-  palette.addEventListener("mousedown", (event) => { if (event.target === palette) closePalette(); });
 
   /* --------------------------------------------------------------- expand */
+  let modalReturnFocus = null;
+  function trapFocus(modal, event) {
+    if (event.key !== "Tab" || modal.hidden) return;
+    const focusables = $$("button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex='-1'])", modal)
+      .filter((el) => !el.hidden && el.offsetParent !== null);
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (event.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+  async function copyTextWithFeedback(text, btn, copiedMsg) {
+    try {
+      await navigator.clipboard.writeText(text);
+      flashCopy(btn);
+      toast("success", "Copied", copiedMsg);
+    } catch {
+      const area = document.createElement("textarea");
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand("copy");
+      area.remove();
+      flashCopy(btn);
+      toast("success", "Copied", copiedMsg);
+    }
+  }
+
+  function copyBlockResult(block, btn) {
+    const isTable = block.output?.kind === "table";
+    const text = isTable
+      ? tableCopyText(block)
+      : (block.copyText || JSON.stringify(block.rows, null, 2));
+    const copiedMsg = isTable ? "Markdown table copied to your clipboard." : "Result copied to your clipboard.";
+    return copyTextWithFeedback(text, btn, copiedMsg);
+  }
+
+  function toggleCardFold(card, block) {
+    if (!card || !block) return;
+    const collapsed = !card.classList.contains("is-collapsed");
+    block.collapsed = collapsed;
+    card.classList.toggle("is-collapsed", collapsed);
+    const foldBtn = card.querySelector('[data-action="fold"]');
+    if (foldBtn) {
+      foldBtn.setAttribute("aria-expanded", String(!collapsed));
+      foldBtn.setAttribute("aria-label", collapsed ? "Expand result body" : "Collapse result body");
+    }
+  }
+
+  let cellReturnFocus = null;
+  let cellRawText = "";
+  let cellPrettyText = "";
+  let cellIsPretty = false;
+
+  function openCellModal(colName, value) {
+    const modal = $("#cell-modal");
+    if (!modal) return;
+    cellReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (typeof value === "object" && value !== null) {
+      cellRawText = JSON.stringify(value);
+      cellPrettyText = JSON.stringify(value, null, 2);
+    } else {
+      cellRawText = String(value);
+      cellPrettyText = cellRawText;
+      const trimmed = cellRawText.trim();
+      if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          cellRawText = JSON.stringify(parsed);
+          cellPrettyText = JSON.stringify(parsed, null, 2);
+        } catch {
+          // Leave non-JSON strings as-is
+        }
+      }
+    }
+    const canPretty = cellPrettyText !== cellRawText;
+    cellIsPretty = canPretty;
+    $("#cell-title").textContent = colName || "Cell value";
+    const toggleBtn = $("#cell-format-toggle");
+    if (toggleBtn) {
+      toggleBtn.hidden = !canPretty;
+      toggleBtn.textContent = cellIsPretty ? "Minify" : "Pretty";
+    }
+    $("#cell-body").textContent = cellIsPretty ? cellPrettyText : cellRawText;
+    modal.hidden = false;
+    $("#cell-close")?.focus();
+  }
+
+  function closeCellModal() {
+    const modal = $("#cell-modal");
+    if (!modal || modal.hidden) return;
+    modal.hidden = true;
+    if (cellReturnFocus && document.contains(cellReturnFocus)) cellReturnFocus.focus();
+    cellReturnFocus = null;
+  }
+
+  function inspectCellTarget(target) {
+    const td = target.closest?.("td[data-row-idx][data-col-idx]");
+    if (!td) return false;
+    const scroller = td.closest(".result-body, .expand-body");
+    const block = scroller ? blockForScroller(scroller) : null;
+    if (!block) return false;
+    const meta = block._meta || tableRowsFor(block);
+    const rowIdx = Number(td.dataset.rowIdx);
+    const colIdx = Number(td.dataset.colIdx);
+    const value = meta?.rows?.[rowIdx]?.[colIdx];
+    if (value === undefined || value === null) return false;
+    openCellModal(meta?.keys?.[colIdx] || "Cell value", value);
+    return true;
+  }
+
+  $("#cell-close")?.addEventListener("click", closeCellModal);
+  $("#cell-modal")?.addEventListener("mousedown", (event) => { if (event.target === $("#cell-modal")) closeCellModal(); });
+  $("#cell-modal")?.addEventListener("keydown", (event) => trapFocus($("#cell-modal"), event));
+  $("#cell-format-toggle")?.addEventListener("click", () => {
+    cellIsPretty = !cellIsPretty;
+    $("#cell-format-toggle").textContent = cellIsPretty ? "Minify" : "Pretty";
+    $("#cell-body").textContent = cellIsPretty ? cellPrettyText : cellRawText;
+  });
+  $("#cell-copy")?.addEventListener("click", () => {
+    copyTextWithFeedback($("#cell-body")?.textContent || "", $("#cell-copy"), "Cell value copied to your clipboard.");
+  });
+
   function openExpand(block) {
+    modalReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     $("#expand-modal").dataset.blockId = block.id;
     $("#expand-title").textContent = block.query;
-    $("#expand-body").innerHTML = bodyFor(block, true);
+    $("#expand-body").innerHTML = bodyFor(block);
     $("#expand-modal").hidden = false;
     syncTableFades($("#expand-body"));
     mountTables($("#expand-body"));
+    $("#expand-close")?.focus();
   }
-  $("#expand-close").addEventListener("click", () => { $("#expand-modal").hidden = true; });
-  $("#expand-modal").addEventListener("mousedown", (event) => { if (event.target === $("#expand-modal")) $("#expand-modal").hidden = true; });
+  function closeExpand() {
+    closeFilterPopover();
+    closeCellModal();
+    const modal = $("#expand-modal");
+    if (!modal || modal.hidden) return;
+    modal.hidden = true;
+    delete modal.dataset.blockId;
+    if (modalReturnFocus && document.contains(modalReturnFocus)) modalReturnFocus.focus();
+    modalReturnFocus = null;
+  }
+  $("#expand-copy")?.addEventListener("click", () => {
+    const id = $("#expand-modal")?.dataset.blockId;
+    const block = blocks.find((b) => b.id === id);
+    if (block) copyBlockResult(block, $("#expand-copy"));
+  });
+  $("#expand-close").addEventListener("click", closeExpand);
+  $("#expand-modal").addEventListener("mousedown", (event) => {
+    if (event.target !== $("#expand-modal")) return;
+    if (filterPopover) {
+      closeFilterPopover();
+      return;
+    }
+    closeExpand();
+  });
+  $("#expand-modal").addEventListener("keydown", (event) => trapFocus($("#expand-modal"), event));
+  $("#expand-body").addEventListener("dblclick", (event) => {
+    if (inspectCellTarget(event.target)) {
+      window.getSelection?.()?.removeAllRanges?.();
+    }
+  });
+  $("#expand-body").addEventListener("click", (event) => {
+    const keyBtn = event.target.closest(".browse-key[data-inspect]");
+    if (!keyBtn) return;
+    const input = $("#q-redis");
+    if (input) {
+      input.value = keyBtn.dataset.inspect;
+      updateGhost();
+      closeExpand();
+      runQuery();
+    }
+  });
 
   /* ------------------------------------------------------------- actions */
   function clearOutputs() {
@@ -1839,7 +2525,29 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     toast("info", "Console cleared", "All result blocks were removed.");
   }
   $("#clear-outputs").addEventListener("click", clearOutputs);
+  $("#output-area").addEventListener("dblclick", (event) => {
+    if (inspectCellTarget(event.target)) {
+      window.getSelection?.()?.removeAllRanges?.();
+      return;
+    }
+    if (event.target.closest("button, a, input")) return;
+    const head = event.target.closest(".result-head");
+    if (!head) return;
+    const card = head.closest(".result-card[data-id]");
+    const block = card ? blocks.find((b) => b.id === card.dataset.id) : null;
+    toggleCardFold(card, block);
+  });
   $("#output-area").addEventListener("click", async (event) => {
+    const keyBtn = event.target.closest(".browse-key[data-inspect]");
+    if (keyBtn) {
+      const input = $("#q-redis");
+      if (input) {
+        input.value = keyBtn.dataset.inspect;
+        updateGhost();
+        runQuery();
+      }
+      return;
+    }
     const btn = event.target.closest("[data-action]");
     if (!btn) return;
     const block = blocks.find((b) => b.id === btn.dataset.id);
@@ -1848,33 +2556,21 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
       blocks = blocks.filter((b) => b.id !== block.id);
       $("#output-area").querySelector(`[data-id="${block.id}"]`)?.remove();
       if (!blocks.length && !pending) $("#empty-state").hidden = false;
+    } else if (btn.dataset.action === "fold") {
+      toggleCardFold(btn.closest(".result-card"), block);
     } else if (btn.dataset.action === "expand") {
       openExpand(block);
     } else if (btn.dataset.action === "copy") {
-      const text = block.copyText || (block.output?.kind === "table" ? tableCopyText(block) : JSON.stringify(block.rows, null, 2));
-      try {
-        await navigator.clipboard.writeText(text);
-        flashCopy(btn);
-        toast("success", "Copied", "Result JSON is on your clipboard.");
-      } catch {
-        const area = document.createElement("textarea");
-        area.value = text;
-        document.body.appendChild(area);
-        area.select();
-        document.execCommand("copy");
-        area.remove();
-        flashCopy(btn);
-        toast("success", "Copied", "Result JSON is on your clipboard.");
-      }
+      await copyBlockResult(block, btn);
     } else if (btn.dataset.action === "rerun") {
-      restoreHistory({ tool: block.tool, cmd: block.query, format: block.format, connectionId: block.connectionId });
-      runQuery();
+      if (restoreHistory({ tool: block.tool, cmd: block.query, format: block.format, connectionId: block.connectionId }, { quiet: true })) runQuery();
     }
   });
 
   /* ------------------------------------------------------ table sort/filter */
   const tableTimers = new Map();
   let filterPopover = null;
+  let suppressFilterScroll = false;
   function blockForTableEvent(event) {
     const host = event.target.closest?.("[data-block-id]") || event.target.closest?.(".result-card[data-id]");
     const id = host?.dataset.blockId || host?.dataset.id;
@@ -1911,12 +2607,15 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     if (top + height > innerHeight - 8) top = Math.max(8, rect.top - height - 6);
     pop.style.top = `${Math.round(top)}px`;
     anchor.setAttribute("aria-expanded", "true");
-    filterPopover = { pop, anchor, blockId: block.id, key, modal };
+    filterPopover = { pop, anchor, blockId: block.id, key, modal, rect: anchor.getBoundingClientRect() };
     pop.addEventListener("click", onFilterPopoverClick);
     const input = pop.querySelector("[data-op-value]");
     if (!input.disabled) {
+      suppressFilterScroll = true;
       input.focus();
       input.select();
+      filterPopover.rect = anchor.getBoundingClientRect();
+      requestAnimationFrame(() => { suppressFilterScroll = false; });
     }
   }
   function applyFilterPopover(commit) {
@@ -1986,9 +2685,10 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
       if (!block) return;
       const view = tableView(block);
       const key = sortBtn.dataset.sortKey;
-      if (!view.sort || view.sort.key !== key) view.sort = { key, dir: "asc" };
-      else if (view.sort.dir === "asc") view.sort = { key, dir: "desc" };
-      else view.sort = null;
+      const idx = view.sorts.findIndex((rule) => rule.key === key);
+      if (idx < 0) view.sorts.push({ key, dir: "asc" });
+      else if (view.sorts[idx].dir === "asc") view.sorts[idx].dir = "desc";
+      else view.sorts.splice(idx, 1);
       refreshTable(block, sortBtn);
       return;
     }
@@ -2004,7 +2704,9 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     if (sortClear) {
       const block = blockForTableEvent(event);
       if (!block) return;
-      tableView(block).sort = null;
+      const key = sortClear.dataset.sortClear;
+      const view = tableView(block);
+      view.sorts = key ? view.sorts.filter((rule) => rule.key !== key) : [];
       refreshTable(block, sortClear);
       return;
     }
@@ -2014,10 +2716,90 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
       if (!block) return;
       const view = tableView(block);
       view.filters = [];
-      view.sort = null;
+      view.sorts = [];
       closeFilterPopover();
       refreshTable(block, clearAll);
     }
+  });
+  let draggingSort = null;
+  function clearSortDropMarkers() {
+    $$(".tchip.is-sort").forEach((chip) => chip.classList.remove("is-dragging", "is-drop-before", "is-drop-after"));
+  }
+  document.addEventListener("dragstart", (event) => {
+    const chip = event.target.closest?.(".tchip.is-sort[data-sort-key]");
+    if (!chip) return;
+    const block = blockForTableEvent(event);
+    if (!block) return;
+    draggingSort = { blockId: block.id, key: chip.dataset.sortKey, scope: chip.closest("#expand-modal, .result-card") };
+    chip.classList.add("is-dragging");
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", chip.dataset.sortKey);
+    }
+  });
+  document.addEventListener("dragover", (event) => {
+    if (!draggingSort) return;
+    const target = event.target.closest?.(".tchip.is-sort[data-sort-key]");
+    if (!target || target.dataset.sortKey === draggingSort.key) return;
+    const block = blockForTableEvent(event);
+    if (!block || block.id !== draggingSort.blockId) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+    const rect = target.getBoundingClientRect();
+    const after = event.clientX > rect.left + rect.width / 2;
+    $$(".tchip.is-sort", draggingSort.scope || document).forEach((chip) => {
+      if (chip !== target) chip.classList.remove("is-drop-before", "is-drop-after");
+    });
+    target.classList.toggle("is-drop-before", !after);
+    target.classList.toggle("is-drop-after", after);
+  });
+  document.addEventListener("dragleave", (event) => {
+    const target = event.target.closest?.(".tchip.is-sort[data-sort-key]");
+    if (target && !target.contains(event.relatedTarget)) {
+      target.classList.remove("is-drop-before", "is-drop-after");
+    }
+  });
+  document.addEventListener("drop", (event) => {
+    if (!draggingSort) return;
+    const target = event.target.closest?.(".tchip.is-sort[data-sort-key]");
+    if (!target || target.dataset.sortKey === draggingSort.key) return;
+    const block = blockForTableEvent(event);
+    if (!block || block.id !== draggingSort.blockId) return;
+    event.preventDefault();
+    const view = tableView(block);
+    const fromIdx = view.sorts.findIndex((rule) => rule.key === draggingSort.key);
+    let toIdx = view.sorts.findIndex((rule) => rule.key === target.dataset.sortKey);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const rect = target.getBoundingClientRect();
+    const after = event.clientX > rect.left + rect.width / 2;
+    const [moved] = view.sorts.splice(fromIdx, 1);
+    toIdx = view.sorts.findIndex((rule) => rule.key === target.dataset.sortKey);
+    view.sorts.splice(after ? toIdx + 1 : toIdx, 0, moved);
+    clearSortDropMarkers();
+    draggingSort = null;
+    refreshTable(block, target);
+  });
+  document.addEventListener("dragend", () => {
+    clearSortDropMarkers();
+    draggingSort = null;
+  });
+  document.addEventListener("keydown", (event) => {
+    const chip = event.target.closest?.(".tchip.is-sort[data-sort-key]");
+    if (!chip || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+    const block = blockForTableEvent(event);
+    if (!block) return;
+    const view = tableView(block);
+    if (view.sorts.length < 2) return;
+    const idx = view.sorts.findIndex((rule) => rule.key === chip.dataset.sortKey);
+    const nextIdx = event.key === "ArrowLeft" ? idx - 1 : idx + 1;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= view.sorts.length) return;
+    event.preventDefault();
+    const [moved] = view.sorts.splice(idx, 1);
+    view.sorts.splice(nextIdx, 0, moved);
+    const key = moved.key;
+    const scope = chip.closest("#expand-modal, .result-card");
+    refreshTable(block, chip);
+    scope?.querySelector(`.tchip.is-sort[data-sort-key="${CSS.escape(key)}"]`)?.focus();
   });
   document.addEventListener("input", (event) => {
     const input = event.target.closest?.("[data-op-value]");
@@ -2046,7 +2828,15 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     }
   });
   document.addEventListener("scroll", (event) => {
-    closeFilterPopover();
+    if (filterPopover && !suppressFilterScroll) {
+      const insidePop = event.target === filterPopover.pop || (event.target instanceof Node && filterPopover.pop.contains(event.target));
+      if (!insidePop) {
+        const r = document.contains(filterPopover.anchor) ? filterPopover.anchor.getBoundingClientRect() : null;
+        if (!r || Math.abs(r.left - filterPopover.rect.left) > 2 || Math.abs(r.top - filterPopover.rect.top) > 2) {
+          closeFilterPopover();
+        }
+      }
+    }
     const el = event.target;
     if (el instanceof Element) {
       syncTableFade(el);
@@ -2064,52 +2854,108 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     const btn = event.target.closest("button[data-hfilter]");
     if (!btn) return;
     historyFilter = btn.dataset.hfilter;
-    $$("#history-filters button").forEach((b) => b.classList.toggle("is-active", b === btn));
+    $$("#history-filters button").forEach((b) => {
+      const on = b === btn;
+      b.classList.toggle("is-active", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
     renderHistory();
   });
   $("#history-search").addEventListener("input", renderHistory);
+  $("#history-clear")?.addEventListener("click", () => {
+    if (!history.length) return;
+    history = [];
+    persistHistory();
+    renderHistory();
+    updateTelemetry();
+    toast("info", "History cleared", "Command history was cleared.");
+  });
   $("#history-list").addEventListener("click", (event) => {
-    const item = event.target.closest(".hist-item");
-    if (!item) return;
-    const entry = history.find((h) => h.id === item.dataset.historyId);
-    if (entry) restoreHistory(entry);
+    const btn = event.target.closest("[data-action]");
+    if (!btn) return;
+    if (btn.dataset.action === "copy-history") {
+      copyToClipboard(btn.dataset.cmd || "");
+      return;
+    }
+    const entry = history.find((h) => h.id === btn.dataset.historyId);
+    if (!entry) return;
+    if (btn.dataset.action === "rerun-history") {
+      if (restoreHistory(entry, { quiet: true })) runQuery();
+    } else if (btn.dataset.action === "restore-history") {
+      restoreHistory(entry);
+    }
   });
 
   /* ------------------------------------------------------------- keyboard */
   document.addEventListener("keydown", (event) => {
-    const meta = event.metaKey || event.ctrlKey;
-    if (meta && event.key.toLowerCase() === "k") {
-      event.preventDefault();
-      closeCustomSelect();
-      palette.hidden ? openPalette() : closePalette();
+    if (event.key === "Escape") {
+      if (openSelect) closeCustomSelect({ focus: true });
+      else if ($("#cell-modal") && !$("#cell-modal").hidden) closeCellModal();
+      else if (!$("#expand-modal").hidden) closeExpand();
+      else if (!$("#filter-panel").hidden) $("#filter-panel").hidden = true;
+      else if ($("#redis-filter-panel") && !$("#redis-filter-panel").hidden) $("#redis-filter-panel").hidden = true;
+      else if (!$("#shortcuts-modal").hidden) closeShortcutsHelp();
+      else closeMobilePanels();
       return;
     }
-    if (meta && event.key === "Enter") {
+    const meta = event.metaKey || event.ctrlKey;
+    if (!meta) return;
+    const key = event.key.toLowerCase();
+    if (key === "k" && event.shiftKey) {
+      event.preventDefault();
+      closeCustomSelect();
+      clearOutputs();
+      return;
+    }
+    if (event.key === "Enter") {
       event.preventDefault();
       echoShortcut();
       runQuery();
       return;
     }
-    if (meta && event.key === "/") {
+    if (event.key === "/") {
       event.preventDefault();
       toggleShortcutsHelp();
       return;
     }
-    if (event.key === "Escape") {
-      if (openSelect) closeCustomSelect({ focus: true });
-      else if (!palette.hidden) closePalette();
-      else if (!$("#expand-modal").hidden) $("#expand-modal").hidden = true;
-      else if (!$("#filter-panel").hidden) $("#filter-panel").hidden = true;
-      else if (!$("#shortcuts-modal").hidden) closeShortcutsHelp();
-      else closeMobilePanels();
+    if (key === "b") {
+      event.preventDefault();
+      (event.shiftKey ? $("#inspector-toggle") : $("#rail-toggle")).click();
+      return;
+    }
+    if (key === "h" && !event.shiftKey) {
+      event.preventDefault();
+      openInspector("history");
+      return;
+    }
+    if (key === "f" && event.shiftKey) {
+      event.preventDefault();
+      cycleFormat();
+      return;
+    }
+    if (key === "e" && !event.shiftKey) {
+      event.preventDefault();
+      const modal = $("#expand-modal");
+      if (modal && !modal.hidden) closeExpand();
+      else if (blocks.length) openExpand(blocks[blocks.length - 1]);
+      return;
+    }
+    if (key === "c" && !event.shiftKey) {
+      const editing = event.target.closest?.("input, textarea, select, [contenteditable='true']");
+      const selection = window.getSelection()?.toString() || "";
+      if (editing || selection || !blocks.length) return;
+      event.preventDefault();
+      $(`.result-card[data-id="${blocks[blocks.length - 1].id}"] [data-action="copy"]`)?.click();
     }
   });
 
   /* Shortcuts help modal */
+  let shortcutsReturnFocus = null;
   function toggleShortcutsHelp() {
     const modal = $("#shortcuts-modal");
     if (!modal) return;
     if (modal.hidden) {
+      shortcutsReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       modal.hidden = false;
       $("#shortcuts-filter").focus();
     } else {
@@ -2119,10 +2965,12 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
 
   function closeShortcutsHelp() {
     const modal = $("#shortcuts-modal");
-    if (!modal) return;
+    if (!modal || modal.hidden) return;
     modal.hidden = true;
     $("#shortcuts-filter").value = "";
     filterShortcuts("");
+    if (shortcutsReturnFocus && document.contains(shortcutsReturnFocus)) shortcutsReturnFocus.focus();
+    shortcutsReturnFocus = null;
   }
 
   function filterShortcuts(term) {
@@ -2134,76 +2982,64 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
       items.forEach((item) => {
         const text = item.textContent.toLowerCase();
         const match = text.includes(term);
-        item.style.display = match ? "flex" : "none";
+        item.hidden = !match;
         if (match) visible++;
       });
-      group.style.display = visible ? "block" : "none";
+      group.hidden = visible === 0;
     });
   }
 
   function createRedisFilterPanel() {
-    const composerDock = $("#composer-dock");
+    const composerDock = $(".composer-dock");
+    if (!composerDock) return;
     const panel = document.createElement("section");
     panel.className = "filter-panel";
     panel.id = "redis-filter-panel";
-    panel.setAttribute("aria-label", "Redis filters");
+    panel.setAttribute("aria-label", "Redis browse builder");
     panel.hidden = false;
     panel.innerHTML = `
       <div class="filter-head">
-        <div class="filter-title"><span class="filter-glyph"><svg class="i"><use href="#i-filter"/></svg></span><div><strong>Redis filter builder</strong><small>Native SCAN filters, applied server-side</small></div></div>
-        <button type="button" class="icon-btn" id="close-redis-filter" aria-label="Close filters"><svg class="i"><use href="#i-x"/></svg></button>
+        <div class="filter-title"><span class="filter-glyph">${icon("search")}</span><div><strong>Browse Redis keys</strong><small>Group keys by prefix using read-only BROWSE</small></div></div>
+        <button type="button" class="icon-btn" id="close-redis-filter" aria-label="Close browse panel">${icon("x")}</button>
       </div>
-      <div class="filter-body" style="display:grid;gap:8px;padding:12px;">
-        <div class="cond-row" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;border:1px solid var(--line);border-radius:var(--r-md);background:rgba(255,255,255,.02);">
-          <span style="color:var(--text-4);font:500 var(--fs-2xs)/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;">MATCH</span>
-          <input class="cond-value" data-k="match" placeholder="pattern (e.g. user:*)" value="user:*" style="flex:1;min-width:140px;height:28px;padding:0 8px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--raised);color:var(--text);font:400 var(--fs-xs)/1 var(--mono);">
+      <div class="filter-body">
+        <div class="redis-filter-row">
+          <label class="redis-filter-label" for="redis-browse-pattern">Pattern</label>
+          <input id="redis-browse-pattern" class="redis-filter-input" data-k="pattern" placeholder="e.g. user:* or *" value="*">
         </div>
-        <div class="cond-row" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;border:1px solid var(--line);border-radius:var(--r-md);background:rgba(255,255,255,.02);">
-          <span style="color:var(--text-4);font:500 var(--fs-2xs)/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;">COUNT</span>
-          <input class="cond-value" data-k="count" placeholder="limit" value="100" style="width:80px;height:28px;padding:0 8px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--raised);color:var(--text);font:400 var(--fs-xs)/1 var(--mono);">
+        <div class="redis-filter-row">
+          <label class="redis-filter-label" for="redis-browse-limit">Limit</label>
+          <input id="redis-browse-limit" class="redis-filter-input is-short" data-k="limit" type="number" min="1" max="500" placeholder="200" value="200">
         </div>
-        <div class="cond-row" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;border:1px solid var(--line);border-radius:var(--r-md);background:rgba(255,255,255,.02);">
-          <span style="color:var(--text-4);font:500 var(--fs-2xs)/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;">TYPE</span>
-          <select class="cond-value" data-k="type" style="height:28px;padding:0 28px 0 8px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--raised);color:var(--text);font:400 var(--fs-xs)/1 var(--mono);appearance:none;">
-            <option value="">any</option>
-            <option value="string">string</option>
-            <option value="hash">hash</option>
-            <option value="list">list</option>
-            <option value="set">set</option>
-            <option value="zset">sorted set</option>
-            <option value="stream">stream</option>
-          </select>
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;color:var(--text-4);font:400 var(--fs-xs)/1.3 var(--mono);padding:8px;background:var(--accent-soft);border-radius:var(--r-sm);border:1px solid var(--accent-edge);">
-          <span>Generated:</span>
-          <code id="generated-scan" style="font-family:var(--mono);color:var(--accent-2);">SCAN 0 MATCH "user:*" COUNT 100 TYPE string</code>
+        <div class="redis-filter-preview">
+          <span>Command</span>
+          <code id="generated-scan">BROWSE * LIMIT 200</code>
         </div>
       </div>
-      <div class="filter-foot" style="display:flex;justify-content:flex-end;gap:8px;padding:12px;border-top:1px solid var(--line);">
-        <button type="button" class="ghost-btn" id="reset-redis-filter">Reset</button>
-        <button type="button" class="btn primary small" id="apply-redis-filter">Apply filter</button>
+      <div class="filter-foot">
+        <div class="filter-foot-left">
+          <button type="button" class="ghost-btn" id="reset-redis-filter">Reset</button>
+        </div>
+        <div class="filter-foot-right">
+          <button type="button" class="ghost-btn" id="insert-redis-filter">Insert</button>
+          <button type="button" class="btn primary small" id="apply-redis-filter">Browse keys</button>
+        </div>
       </div>
     `;
     composerDock.insertBefore(panel, composerDock.firstChild);
 
-    const matchInput = panel.querySelector('[data-k="match"]');
-    const countInput = panel.querySelector('[data-k="count"]');
-    const typeSelect = panel.querySelector('[data-k="type"]');
+    const patternInput = panel.querySelector('[data-k="pattern"]');
+    const limitInput = panel.querySelector('[data-k="limit"]');
     const generatedScan = panel.querySelector("#generated-scan");
-    const redisInput = $("#q-redis") || $("#q-redis-editor");
 
     function updateGeneratedScan() {
-      const match = matchInput.value.trim();
-      const count = countInput.value.trim();
-      const type = typeSelect.value;
-      let cmd = "SCAN 0";
-      if (match) cmd += ` MATCH "${match}"`;
-      if (count) cmd += ` COUNT ${count}`;
-      if (type) cmd += ` TYPE ${type}`;
-      generatedScan.textContent = cmd;
+      const pattern = patternInput.value.trim() || "*";
+      const rawPattern = /\s/.test(pattern) ? `"${pattern.replace(/"/g, '\\"')}"` : pattern;
+      const limit = Math.max(1, Math.min(500, parseInt(limitInput.value, 10) || 200));
+      generatedScan.textContent = `BROWSE ${rawPattern} LIMIT ${limit}`;
     }
 
-    [matchInput, countInput, typeSelect].forEach((el) => {
+    [patternInput, limitInput].forEach((el) => {
       el.addEventListener("input", updateGeneratedScan);
       el.addEventListener("change", updateGeneratedScan);
     });
@@ -2213,27 +3049,83 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     });
 
     panel.querySelector("#reset-redis-filter").addEventListener("click", () => {
-      matchInput.value = "user:*";
-      countInput.value = "100";
-      typeSelect.value = "string";
+      patternInput.value = "*";
+      limitInput.value = "200";
       updateGeneratedScan();
     });
 
-    panel.querySelector("#apply-redis-filter").addEventListener("click", () => {
-      if (redisEditor) {
-        redisEditor.setValue(generatedScan.textContent);
-      } else {
-        const input = $("#q-redis");
-        if (input) input.value = generatedScan.textContent;
+    panel.querySelector("#insert-redis-filter").addEventListener("click", () => {
+      const input = $("#q-redis");
+      if (input) {
+        input.value = generatedScan.textContent;
+        updateGhost();
+        input.focus();
       }
       panel.hidden = true;
-      toast("success", "Filter applied", "Redis SCAN command updated in composer");
+    });
+
+    panel.querySelector("#apply-redis-filter").addEventListener("click", () => {
+      const input = $("#q-redis");
+      if (input) {
+        input.value = generatedScan.textContent;
+        updateGhost();
+      }
+      panel.hidden = true;
+      runQuery();
     });
 
     updateGeneratedScan();
   }
 
   /* ----------------------------------------------------------------- init */
+  let knownStateVersion = 0;
+
+  async function refreshBootstrapLive() {
+    try {
+      const response = await fetch("/bootstrap", { headers: { Accept: "application/json" } });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (typeof data.version === "number" && data.version === knownStateVersion) return;
+      if (typeof data.version === "number") knownStateVersion = data.version;
+      presetConfig = data.presets && Array.isArray(data.presets.profiles) ? data.presets : { profiles: [] };
+      pythonIDE = data.pythonIde && data.pythonIde.enabled === true && typeof data.pythonIde.path === "string" ? { enabled: true, path: data.pythonIde.path } : { enabled: false, path: "" };
+      rebuildConnections();
+      renderRunnerLink();
+      if (active) {
+        const refreshed = connections.find((c) => c.id === active.id);
+        if (refreshed) {
+          active = { ...refreshed };
+        } else if (active.preset) {
+          active = null;
+        }
+      }
+      renderConnectionRail();
+      await refreshActiveConnections();
+      updateConnectionUI();
+    } catch {
+      /* Ignore transient background refresh errors. */
+    }
+  }
+
+  function startLivePresetSync() {
+    if (typeof EventSource === "function") {
+      const source = new EventSource("/events");
+      source.addEventListener("presets", (event) => {
+        try {
+          const payload = JSON.parse(event.data || "{}");
+          if (typeof payload.version === "number" && payload.version !== knownStateVersion) {
+            refreshBootstrapLive();
+          }
+        } catch {
+          refreshBootstrapLive();
+        }
+      });
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") refreshBootstrapLive();
+    });
+  }
+
   async function bootstrap() {
     let data = { tools: [], presets: { profiles: [] } };
     try {
@@ -2242,112 +3134,49 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     } catch (error) {
       console.warn("Orby bootstrap failed", error);
     }
+    knownStateVersion = typeof data.version === "number" ? data.version : 0;
     tools = Array.isArray(data.tools) ? data.tools : [];
     presetConfig = data.presets && Array.isArray(data.presets.profiles) ? data.presets : { profiles: [] };
+    pythonIDE = data.pythonIde && data.pythonIde.enabled === true && typeof data.pythonIde.path === "string" ? { enabled: true, path: data.pythonIde.path } : { enabled: false, path: "" };
     savedConnections = loadSavedConnections();
     rebuildConnections();
     renderTools();
-    renderFormats();
-    /* First open lands on the empty state: no preset is selected or highlighted
-       until the user picks one, so the rail never implies a choice they didn't make. */
-    active = manual;
+    $("#conn-plugin")?.dispatchEvent(new Event("cs-sync"));
+    renderRunnerLink();
+    /* First open lands on the empty state: no connection is selected and no
+       composer is shown until the user picks one or clicks + New connection. */
+    active = null;
     renderAdvancedFields();
     renderConnectionRail();
     updateConnectionUI();
     await refreshActiveConnections();
     if (connState === "reachable") await loadOptionsForActive();
     setRunning(false);
+    startLivePresetSync();
   }
 
+  const initialLayout = loadPanelLayout();
+  $("#workspace")?.classList.toggle("rail-closed", initialLayout.railClosed);
+  $("#workspace")?.classList.toggle("inspector-closed", initialLayout.inspectorClosed);
+  document.documentElement.classList.remove("pre-rail-closed", "pre-inspector-closed");
+  document.documentElement.style.removeProperty("--pre-inspector-w");
+  applyInspectorWidth(initialLayout.inspectorWidth);
+  syncPanelAria();
+
   $("#theme-toggle").setAttribute("aria-label", document.documentElement.dataset.theme === "dawn" ? "Switch to void theme" : "Switch to daylight theme");
-  renderComposer();
+  history = loadHistory();
+  updateTelemetry();
+  updateConnectionUI();
   renderFilters();
   enhanceSelects(document);
   renderHistory();
   renderOutputs();
   setTab("connection");
   $("#run-btn").addEventListener("click", runQuery);
+  $("#shortcuts-open")?.addEventListener("click", toggleShortcutsHelp);
   $("#history-count").textContent = String(history.length);
   requestAnimationFrame(moveIndicator);
   window.addEventListener("load", moveIndicator);
-
-  // Empty state orbital ring interaction
-  const emptyState = $("#empty-state");
-  if (emptyState) {
-    const orbitalRings = emptyState.querySelector(".orbital-rings");
-    const orbitalCore = emptyState.querySelector(".orbital-core");
-    const orbitalTooltip = emptyState.querySelector(".orbital-tooltip");
-    let quickConnect = emptyState.querySelector(".quick-connect");
-
-    if (!quickConnect) {
-      quickConnect = document.createElement("div");
-      quickConnect.className = "quick-connect";
-      emptyState.appendChild(quickConnect);
-    }
-
-    emptyState.addEventListener("mouseenter", () => {
-      if (orbitalRings) orbitalRings.style.animationDuration = "22s, 34s, 13s";
-      if (orbitalCore) orbitalCore.style.animationDuration = "3.5s";
-      if (orbitalTooltip) orbitalTooltip.style.opacity = "1";
-    });
-
-    emptyState.addEventListener("mouseleave", () => {
-      if (orbitalRings) orbitalRings.style.animationDuration = "";
-      if (orbitalCore) orbitalCore.style.animationDuration = "";
-      if (orbitalTooltip) orbitalTooltip.style.opacity = "0";
-    });
-
-    emptyState.addEventListener("click", () => {
-      const conns = connectionGroups(conns, presetConfig.profiles).flatMap(g => g.connections);
-      if (conns.length) {
-        quickConnect.innerHTML = `
-          <div class="eyebrow" style="margin-bottom:8px;">Quick connect</div>
-          ${conns.slice(0, 5).map(conn => `
-            <button type="button" class="conn-card" style="width:100%;justify-content:flex-start;" data-conn-id="${conn.id}">
-              <span class="conn-orb ${conn.tool === "redis" ? "orb-redis" : "orb-aerospike"}"><span class="orb-letter">${conn.tool === "redis" ? "R" : "AS"}</span></span>
-              <span class="conn-copy"><strong>${esc(conn.name || "New connection")}</strong><small>${conn.host || "—"}:${conn.port || "—"}</small></span>
-              <span class="conn-tail"><span class="env-tag env-${conn.environment === "stage" ? "stage" : "prod"}">${conn.environment === "stage" ? "stage" : "prod"}</span></span>
-            </button>
-          `).join("")}
-          <button type="button" class="ghost-btn" style="width:100%;margin-top:8px;justify-content:center;" id="new-conn-btn-quick">
-            <svg class="i"><use href="#i-plus"/></svg> New connection
-          </button>
-        `;
-        quickConnect.classList.add("visible");
-        quickConnect.querySelectorAll("[data-conn-id]").forEach(btn => {
-          btn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            selectConnection(btn.dataset.connId);
-            quickConnect.classList.remove("visible");
-          });
-        });
-        quickConnect.querySelector("#new-conn-btn-quick")?.addEventListener("click", (e) => {
-          e.stopPropagation();
-          $("#new-connection").click();
-          quickConnect.classList.remove("visible");
-        });
-      } else {
-        quickConnect.innerHTML = `
-          <div class="eyebrow" style="margin-bottom:8px;">Quick connect</div>
-          <button type="button" class="ghost-btn" style="width:100%;justify-content:center;" id="new-conn-btn-quick">
-            <svg class="i"><use href="#i-plus"/></svg> New connection
-          </button>
-        `;
-        quickConnect.classList.add("visible");
-        quickConnect.querySelector("#new-conn-btn-quick")?.addEventListener("click", (e) => {
-          e.stopPropagation();
-          $("#new-connection").click();
-          quickConnect.classList.remove("visible");
-        });
-      }
-    });
-
-    document.addEventListener("click", (e) => {
-      if (!emptyState.contains(e.target)) {
-        quickConnect.classList.remove("visible");
-      }
-    });
-  }
 
   // Shortcuts modal events
   const shortcutsModal = $("#shortcuts-modal");
@@ -2355,6 +3184,8 @@ import { connectionGroups, mergeConnections } from "/static/preconfigured_connec
     shortcutsModal.addEventListener("click", (e) => {
       if (e.target === shortcutsModal) closeShortcutsHelp();
     });
+    shortcutsModal.addEventListener("keydown", (e) => trapFocus(shortcutsModal, e));
+    $("#shortcuts-close")?.addEventListener("click", closeShortcutsHelp);
     $("#shortcuts-filter")?.addEventListener("input", (e) => filterShortcuts(e.target.value.toLowerCase()));
   }
 

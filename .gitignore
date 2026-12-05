@@ -4,4 +4,7 @@
 *.log
 
 /orby
+/data/
+/*.orby.enc
+/orby-backup-*.tar.gz
 /.playwright-mcp/

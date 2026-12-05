@@ -98,6 +98,35 @@ func TestSingleConditionGroupCompilesAsCondition(t *testing.T) {
 	}
 }
 
+func TestStringLikeExpressionAndWildcardConversion(t *testing.T) {
+	cases := map[string]string{
+		"alice*":      "^alice.*$",
+		"%@example.com": "^.*@example\\.com$",
+		"u_er?":       "^u.er.$",
+		"admin":       "admin",
+		"a+b.c":       "a\\+b\\.c",
+	}
+	for input, want := range cases {
+		if got := wildcardToRegex(input); got != want {
+			t.Fatalf("wildcardToRegex(%q) = %q, want %q", input, got, want)
+		}
+	}
+
+	for _, op := range []string{"like", "not_like"} {
+		expr, err := compileExpression(expressionNode{
+			Kind: "condition", Bin: "email", Type: "string", Operator: op, Value: "*@orby.dev",
+		})
+		if err != nil || expr == nil {
+			t.Fatalf("compileExpression(%s) failed: expr=%v err=%v", op, expr, err)
+		}
+	}
+	if _, err := compileExpression(expressionNode{
+		Kind: "condition", Bin: "age", Type: "integer", Operator: "like", Value: "1*",
+	}); err == nil {
+		t.Fatal("expected integer like expression to be rejected")
+	}
+}
+
 func TestRecordToRowOmitsMetadataUnlessRequested(t *testing.T) {
 	key, _ := as.NewKey("test", "users", "u1")
 	record := &as.Record{Key: key, Bins: as.BinMap{"name": "Ada"}, Generation: 2, Expiration: 10}

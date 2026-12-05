@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -18,14 +19,15 @@ import (
 )
 
 type server struct {
-	pageTemplate   *template.Template
-	blockTemplate  *template.Template
-	staticHandler  http.Handler
-	plugins        map[string]pluginapi.Plugin
-	presets        presetConfig
-	connections    *connectionPool
-	pythonRuns     chan struct{}
-	pythonSessions pythonSessionStore
+	pageTemplate  *template.Template
+	blockTemplate *template.Template
+	staticHandler http.Handler
+	plugins       map[string]pluginapi.Plugin
+	presets       presetConfig
+	store         *jsonStateStore
+	connections   *connectionPool
+	sessions      adminSessionStore
+	broadcaster   *stateBroadcaster
 }
 
 func newServer() (*server, error) {
@@ -41,20 +43,43 @@ func newServer() (*server, error) {
 	for name := range registry {
 		knownTools[name] = true
 	}
-	connectionsPath := strings.TrimSpace(os.Getenv("CONNECTIONS_FILE"))
-	if connectionsPath == "" {
-		connectionsPath = "connections.json"
-	}
-	presets, err := loadPresetConfig(connectionsPath, knownTools)
+	store, err := newJSONStateStore(knownTools)
 	if err != nil {
 		return nil, err
 	}
-	return &server{
+	sessionsPath := ""
+	if dataDir := strings.TrimSpace(os.Getenv("ORBY_DATA_DIR")); dataDir != "" {
+		sessionsPath = filepath.Join(dataDir, "sessions.json")
+	}
+	app := &server{
 		pageTemplate: pageTemplate, blockTemplate: blockTemplate,
 		staticHandler: staticHandler,
-		plugins:       registry, presets: presets, connections: newConnectionPool(10 * time.Minute),
-		pythonRuns: make(chan struct{}, 2),
-	}, nil
+		plugins:       registry, store: store, connections: newConnectionPool(10 * time.Minute),
+		broadcaster: newStateBroadcaster(),
+	}
+	app.sessions.init(sessionsPath)
+	return app, nil
+}
+
+func (server *server) currentPresets() presetConfig {
+	if server.store != nil {
+		return server.store.Presets()
+	}
+	return server.presets
+}
+
+func (server *server) currentPythonIDE() pythonIDEConfig {
+	if server.store != nil {
+		return server.store.PythonIDE()
+	}
+	return server.presets.PythonIDE
+}
+
+func (server *server) stateVersion() uint64 {
+	if server.store != nil {
+		return server.store.Version()
+	}
+	return 1
 }
 
 func (server *server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
@@ -62,8 +87,13 @@ func (server *server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 		http.Error(writer, "cross-site request rejected", http.StatusForbidden)
 		return
 	}
+	pythonIDE := server.currentPythonIDE()
 	switch {
-	case server.presets.PythonIDE.Enabled && (request.URL.Path == server.presets.PythonIDE.Path || strings.HasPrefix(request.URL.Path, server.presets.PythonIDE.Path+"/")):
+	case request.URL.Path == "/admin" || strings.HasPrefix(request.URL.Path, "/admin/"):
+		server.adminHandler(writer, request)
+	case request.URL.Path == "/events":
+		server.eventsStream(writer, request)
+	case pythonIDE.Enabled && (request.URL.Path == pythonIDE.Path || strings.HasPrefix(request.URL.Path, pythonIDE.Path+"/")):
 		server.pythonIDE(writer, request)
 	case request.URL.Path == "/":
 		server.index(writer, request)
@@ -99,7 +129,8 @@ func requireMethod(writer http.ResponseWriter, request *http.Request, method str
 }
 
 func requestOriginAllowed(request *http.Request) bool {
-	if request.Method != http.MethodPost {
+	switch request.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
 		return true
 	}
 	return !strings.EqualFold(request.Header.Get("Sec-Fetch-Site"), "cross-site")
@@ -110,7 +141,7 @@ func (server *server) index(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	encoded, _ := json.Marshal(server.toolList())
-	presets, _ := json.Marshal(server.presets)
+	presets, _ := json.Marshal(server.currentPresets())
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
 	data := struct {
 		ToolsJSON   template.JS
@@ -146,10 +177,13 @@ func (server *server) bootstrap(writer http.ResponseWriter, request *http.Reques
 	if !requireMethod(writer, request, http.MethodGet) {
 		return
 	}
+	current := server.currentPresets()
 	writeJSON(writer, http.StatusOK, struct {
-		Tools   []toolMetadata `json:"tools"`
-		Presets presetConfig   `json:"presets"`
-	}{Tools: server.toolList(), Presets: server.presets})
+		Tools     []toolMetadata  `json:"tools"`
+		Presets   presetConfig    `json:"presets"`
+		PythonIDE pythonIDEPublic `json:"pythonIde"`
+		Version   uint64          `json:"version"`
+	}{Tools: server.toolList(), Presets: current, PythonIDE: current.publicPythonIDE(), Version: server.stateVersion()})
 }
 
 func (server *server) toolList() []toolMetadata {
@@ -227,7 +261,7 @@ func (server *server) query(writer http.ResponseWriter, request *http.Request) {
 // the client's own input is trusted (normalized, defaulting to "prod").
 func (server *server) resolveEnvironment(query queryRequest) string {
 	if isPresetConnectionID(query.ConnectionID) {
-		if preset, ok := server.presets.connectionByID(query.ConnectionID); ok {
+		if preset, ok := server.currentPresets().connectionByID(query.ConnectionID); ok {
 			return preset.Environment
 		}
 		return "prod"
@@ -248,7 +282,12 @@ func (server *server) writeQueryError(writer http.ResponseWriter, tool toolMetad
 	server.writeQueryResponse(writer, tool, request, queryResult{Tool: tool.Name, Query: request.Query, Format: request.Format, Profile: request.ConnectionName, Error: message}, "error", jsonOutput)
 }
 
-func (server *server) Close() { server.connections.Close() }
+func (server *server) Close() {
+	server.connections.Close()
+	if server.broadcaster != nil {
+		server.broadcaster.Close()
+	}
+}
 
 func writeJSON(writer http.ResponseWriter, status int, value any) {
 	writer.Header().Set("Content-Type", "application/json")

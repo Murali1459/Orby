@@ -42,8 +42,9 @@ type pooledConnection struct {
 }
 
 type connectionCreation struct {
-	done chan struct{}
-	err  error
+	done    chan struct{}
+	err     error
+	aborted bool
 }
 
 type connectionPool struct {
@@ -183,6 +184,8 @@ func (pool *connectionPool) get(key, lease string, active bool, factory func() (
 		delete(pool.creating, key)
 		if err == nil && pool.closed {
 			err = errConnectionPoolClosed
+		} else if err == nil && creation.aborted {
+			err = errors.New("connection configuration changed while connecting")
 		}
 		if err == nil {
 			pool.connections[key] = &pooledConnection{
@@ -224,21 +227,67 @@ func (pool *connectionPool) Disconnect(key, lease string) {
 }
 
 func (pool *connectionPool) release(key string, expected *pooledConnection) {
+	if expected == nil {
+		return
+	}
 	var closeConnection pluginapi.Connection
 	pool.mu.Lock()
-	if entry := pool.connections[key]; entry == expected {
-		if entry.active > 0 {
-			entry.active--
-		}
-		entry.lastUsed = pool.now()
-		if entry.active == 0 && entry.closeWhenIdle && len(entry.leases) == 0 {
+	if expected.active > 0 {
+		expected.active--
+	}
+	expected.lastUsed = pool.now()
+	if expected.active == 0 && expected.closeWhenIdle && len(expected.leases) == 0 {
+		if pool.connections[key] == expected {
 			delete(pool.connections, key)
+		}
+		expected.closeWhenIdle = false
+		closeConnection = expected.connection
+	}
+	pool.mu.Unlock()
+	if closeConnection != nil {
+		_ = closeConnection.Close()
+	}
+}
+
+func (pool *connectionPool) EvictKey(key string) {
+	var closeConnection pluginapi.Connection
+	pool.mu.Lock()
+	if c := pool.creating[key]; c != nil {
+		c.aborted = true
+	}
+	if entry := pool.connections[key]; entry != nil {
+		delete(pool.connections, key)
+		clear(entry.leases)
+		if entry.active == 0 {
 			closeConnection = entry.connection
+		} else {
+			entry.closeWhenIdle = true
 		}
 	}
 	pool.mu.Unlock()
 	if closeConnection != nil {
 		_ = closeConnection.Close()
+	}
+}
+
+func (pool *connectionPool) EvictAll() {
+	var closing []pluginapi.Connection
+	pool.mu.Lock()
+	for _, c := range pool.creating {
+		c.aborted = true
+	}
+	for key, entry := range pool.connections {
+		delete(pool.connections, key)
+		clear(entry.leases)
+		if entry.active == 0 {
+			closing = append(closing, entry.connection)
+		} else {
+			entry.closeWhenIdle = true
+		}
+	}
+	pool.mu.Unlock()
+	for _, connection := range closing {
+		_ = connection.Close()
 	}
 }
 

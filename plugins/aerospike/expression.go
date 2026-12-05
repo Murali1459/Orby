@@ -3,6 +3,7 @@ package aerospike
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -114,6 +115,14 @@ func compileCondition(node expressionNode) (*as.Expression, error) {
 	var left, right *as.Expression
 	switch dataType {
 	case "string":
+		if operator == "like" || operator == "not_like" {
+			pattern := wildcardToRegex(node.Value)
+			match := as.ExpRegexCompare(pattern, as.ExpRegexFlagEXTENDED|as.ExpRegexFlagICASE, as.ExpStringBin(bin))
+			if operator == "not_like" {
+				return as.ExpNot(match), nil
+			}
+			return match, nil
+		}
 		left, right = as.ExpStringBin(bin), as.ExpStringVal(node.Value)
 	case "integer":
 		value, err := strconv.ParseInt(strings.TrimSpace(node.Value), 10, 64)
@@ -148,4 +157,29 @@ func compileCondition(node expressionNode) (*as.Expression, error) {
 		return nil, fmt.Errorf("unsupported expression operator %q", node.Operator)
 	}
 	return comparison(left, right), nil
+}
+
+// wildcardToRegex converts a LIKE pattern supporting '*' / '%' (multi-char)
+// and '?' / '_' (single-char) wildcards into a POSIX ERE pattern. Patterns
+// without wildcards match as substrings so bare terms behave intuitively.
+func wildcardToRegex(pattern string) string {
+	hasWildcard := strings.ContainsAny(pattern, "*%?_")
+	var out strings.Builder
+	if hasWildcard {
+		out.WriteByte('^')
+	}
+	for _, ch := range pattern {
+		switch ch {
+		case '*', '%':
+			out.WriteString(".*")
+		case '?', '_':
+			out.WriteByte('.')
+		default:
+			out.WriteString(regexp.QuoteMeta(string(ch)))
+		}
+	}
+	if hasWildcard {
+		out.WriteByte('$')
+	}
+	return out.String()
 }

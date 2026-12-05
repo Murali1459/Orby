@@ -198,7 +198,7 @@ const scriptFilter = document.getElementById("script-filter");
 const scriptCount = document.getElementById("script-count");
 const saveScriptBtn = document.getElementById("save-script");
 const deleteScriptBtn = document.getElementById("delete-script");
-const SCRIPTS_BASE = location.pathname;
+const SCRIPTS_BASE = location.pathname.replace(/\/+$/, "");
 let scripts = [];
 let selectedScript = "";
 
