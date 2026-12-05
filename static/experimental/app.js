@@ -1075,7 +1075,7 @@ import { loadCollapsedProfiles, setProfileCollapsed } from "/static/profile_stat
     if (!scroller || scroller._rawRaf) return;
     scroller._rawRaf = requestAnimationFrame(() => { scroller._rawRaf = 0; renderRawWindow(scroller); });
   }
-  const CELL_MAX = 320;
+  const CELL_MAX = 80;
   function cell(value, rowIdx, colIdx) {
     if (value === null || value === undefined) return `<td class="cell-null">NULL</td>`;
     const attrs = ` data-row-idx="${rowIdx}" data-col-idx="${colIdx}"`;
