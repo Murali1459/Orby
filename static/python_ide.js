@@ -209,11 +209,13 @@ async function refreshScripts(selected) {
   if (selected) selectedScript = selected;
   renderScripts();
 }
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+
 function renderScripts() {
   const query = (scriptFilter.value || "").trim().toLowerCase();
   const list = scripts.filter((s) => !query || s.name.toLowerCase().includes(query));
   scriptCount.textContent = String(scripts.length);
-  scriptList.innerHTML = list.map((s) => `<button type="button" class="preset-item script-item${s.id === selectedScript ? " is-active" : ""}" data-script-id="${s.id}"><span class="preset-copy"><strong class="script-name">${s.name}</strong><small class="script-meta">${new Date(s.updated).toLocaleDateString()}</small></span><span class="script-delete" data-delete-id="${s.id}" title="Delete script">×</span></button>`).join("") || `<p class="preset-empty">No saved scripts.</p>`;
+  scriptList.innerHTML = list.map((s) => `<button type="button" class="preset-item script-item${s.id === selectedScript ? " is-active" : ""}" data-script-id="${esc(s.id)}" title="${esc(s.name)}"><span class="preset-badge script-badge" aria-hidden="true">PY</span><span class="preset-copy"><strong class="script-name">${esc(s.name)}</strong><small class="script-meta">${new Date(s.updated).toLocaleDateString()}</small></span><span class="script-delete" data-delete-id="${esc(s.id)}" title="Delete script" aria-label="Delete ${esc(s.name)}">×</span></button>`).join("") || `<p class="preset-empty">No saved scripts.</p>`;
 }
 scriptFilter?.addEventListener("input", renderScripts);
 scriptList?.addEventListener("click", async (event) => {

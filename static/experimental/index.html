@@ -23,8 +23,6 @@
     <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
     <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></symbol>
     <symbol id="i-braces" viewBox="0 0 24 24"><path d="M8 4H7a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2 2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h1M16 4h1a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-1"/></symbol>
-    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
-    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.8 6.8 0 0 0 9.7 9.7Z"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></symbol>
     <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5Z"/><path d="M8 3v6h8V3M8 15h8v6H8z"/></symbol>
@@ -74,10 +72,6 @@
         </a>
         <button type="button" class="icon-btn" id="shortcuts-open" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (⌘/)">
           <svg class="i"><use href="#i-help"/></svg>
-        </button>
-        <button type="button" class="icon-btn" id="theme-toggle" aria-label="Switch to daylight theme" title="Switch theme">
-          <svg class="i theme-moon"><use href="#i-moon"/></svg>
-          <svg class="i theme-sun"><use href="#i-sun"/></svg>
         </button>
         <button type="button" class="icon-btn inspector-toggle" id="inspector-toggle" aria-label="Hide settings panel" title="Toggle settings panel" aria-controls="inspector" aria-expanded="true">
           <svg class="i"><use href="#i-panel-right"/></svg>
@@ -333,8 +327,6 @@
         </div>
       </aside>
     </div>
-
-    <div class="toasts" id="toasts" aria-live="polite"></div>
   </div>
 
   <div class="overlay" id="expand-modal" hidden>
@@ -408,6 +400,8 @@
       </div>
     </div>
   </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
 
   <script type="module" src="app.js"></script>
 </body>

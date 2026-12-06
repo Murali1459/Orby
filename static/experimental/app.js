@@ -16,7 +16,6 @@ import { loadCollapsedProfiles, setProfileCollapsed } from "/static/profile_stat
   const reduceMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 
   /* ---------------------------------------------------------------- state */
-  const THEME_KEY = "orby_mock_theme";
   const CONNECTION_KEY = "orby_connections_v1";
   const SESSION_KEY = "orby_browser_session_v1";
   const LAYOUT_KEY = "orby_exp_layout_v1";
@@ -638,7 +637,9 @@ import { loadCollapsedProfiles, setProfileCollapsed } from "/static/profile_stat
     const label = trigger.querySelector(".cs-label");
     const sync = () => {
       const option = select.options[select.selectedIndex];
-      label.textContent = option ? option.textContent : "";
+      const text = option ? option.textContent : "";
+      label.textContent = text;
+      trigger.title = text;
       trigger.disabled = select.disabled;
     };
     sync();
@@ -670,13 +671,19 @@ import { loadCollapsedProfiles, setProfileCollapsed } from "/static/profile_stat
     menu.setAttribute("role", "listbox");
     menu.tabIndex = -1;
     menu.innerHTML = [...select.options]
-      .map((option, index) => `<div class="cs-option" id="${menu.id}-opt-${index}" role="option" data-index="${index}" aria-selected="${index === select.selectedIndex}"><span>${esc(option.textContent)}</span>${icon("check", "i cs-check")}</div>`)
+      .map((option, index) => `<div class="cs-option" id="${menu.id}-opt-${index}" role="option" data-index="${index}" title="${esc(option.textContent)}" aria-selected="${index === select.selectedIndex}"><span>${esc(option.textContent)}</span>${icon("check", "i cs-check")}</div>`)
       .join("");
     document.body.appendChild(menu);
 
-    const width = Math.min(Math.max(rect.width, 150), 300);
+    const maxMenuWidth = Math.min(560, window.innerWidth - 16);
+    menu.style.minWidth = `${Math.min(Math.max(rect.width, 150), maxMenuWidth)}px`;
+    menu.style.maxWidth = `${maxMenuWidth}px`;
+    const scrollbarPad = menu.scrollHeight > menu.clientHeight ? Math.max(16, menu.offsetWidth - menu.clientWidth) : 4;
+    const measuredWidth = Math.ceil(Math.max(menu.getBoundingClientRect().width, menu.scrollWidth)) + scrollbarPad;
+    const width = Math.min(Math.max(measuredWidth, rect.width, 150), maxMenuWidth);
     menu.style.width = `${width}px`;
-    menu.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`;
+    const centeredLeft = rect.left + (rect.width - width) / 2;
+    menu.style.left = `${Math.round(Math.max(8, Math.min(centeredLeft, window.innerWidth - width - 8)))}px`;
     const height = menu.offsetHeight;
     const below = rect.bottom + 6;
     const above = rect.top - height - 6;
@@ -746,22 +753,6 @@ import { loadCollapsedProfiles, setProfileCollapsed } from "/static/profile_stat
     closeCustomSelect();
   });
   window.addEventListener("resize", () => closeCustomSelect());
-
-  /* ---------------------------------------------------------------- theme */
-  const applyTheme = (theme) => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem(THEME_KEY, theme);
-    const btn = $("#theme-toggle");
-    btn.setAttribute("aria-label", theme === "void" ? "Switch to daylight theme" : "Switch to void theme");
-  };
-  const savedTheme = localStorage.getItem(THEME_KEY);
-  if (savedTheme === "void" || savedTheme === "dawn") document.documentElement.dataset.theme = savedTheme;
-
-  $("#theme-toggle").addEventListener("click", () => {
-    const next = document.documentElement.dataset.theme === "dawn" ? "void" : "dawn";
-    applyTheme(next);
-    toast("info", next === "dawn" ? "Dawn palette engaged" : "Void palette engaged", "Theme preference stored locally.");
-  });
 
   /* ------------------------------------------------------------- composer */
   function renderComposer() {
@@ -1075,17 +1066,17 @@ import { loadCollapsedProfiles, setProfileCollapsed } from "/static/profile_stat
     if (!scroller || scroller._rawRaf) return;
     scroller._rawRaf = requestAnimationFrame(() => { scroller._rawRaf = 0; renderRawWindow(scroller); });
   }
-  const CELL_MAX = 80;
+  const CELL_MAX = 512;
   function cell(value, rowIdx, colIdx) {
     if (value === null || value === undefined) return `<td class="cell-null">NULL</td>`;
     const attrs = ` data-row-idx="${rowIdx}" data-col-idx="${colIdx}"`;
-    if (typeof value === "number") return `<td class="cell-num"${attrs} title="Click to inspect value">${value}</td>`;
-    if (typeof value === "boolean") return `<td class="cell-bool"${attrs} title="Click to inspect value">${value}</td>`;
-    const text = typeof value === "object" ? JSON.stringify(value) : String(value);
-    if (text.length > CELL_MAX) {
-      return `<td class="cell-long"${attrs} title="Truncated · click to inspect full value">${esc(text.slice(0, CELL_MAX))}…</td>`;
-    }
-    return `<td${attrs} title="Click to inspect value">${esc(text)}</td>`;
+    if (typeof value === "number") return `<td class="cell-num"${attrs} title="Double-click to inspect value">${value}</td>`;
+    if (typeof value === "boolean") return `<td class="cell-bool"${attrs} title="Double-click to inspect value">${value}</td>`;
+    const raw = typeof value === "object" ? JSON.stringify(value) : String(value);
+    const text = raw.replace(/\s+/g, " ").trim();
+    const preview = text.length > CELL_MAX ? `${text.slice(0, CELL_MAX)}…` : text;
+    const isLong = text.length > 48 || raw !== text;
+    return `<td${isLong ? ' class="cell-long"' : ""}${attrs} title="${isLong ? "Truncated · double-click to inspect full value" : "Double-click to inspect value"}">${esc(preview)}</td>`;
   }
   const FILTER_OPS = [
     { id: "contains", label: "contains" },
@@ -1280,10 +1271,13 @@ import { loadCollapsedProfiles, setProfileCollapsed } from "/static/profile_stat
   function tableChipsHTML(meta, view) {
     const active = view.filters.length > 0 || view.sorts.length > 0;
     if (!active) return "";
+    const multiFilter = view.filters.length > 1;
     const chips = view.filters.map((filter) => {
       const op = FILTER_OP[filter.op] || FILTER_OP.contains;
       const value = VALUELESS_OPS.has(filter.op) ? "" : `<span class="chip-v">${esc(filter.value)}</span>`;
-      return `<span class="tchip"><span class="chip-k">${esc(filter.key)}</span><span class="chip-o">${esc(op.label)}</span>${value}<button type="button" class="chip-x" data-chip-remove="${esc(filter.key)}" aria-label="Remove ${esc(filter.key)} filter">${icon("x")}</button></span>`;
+      const dragAttrs = multiFilter ? ` draggable="true" tabindex="0" title="Drag or use ←/→ arrows to reorder filter chip"` : "";
+      const grip = multiFilter ? `<span class="sort-grip" aria-hidden="true">⋮⋮</span>` : "";
+      return `<span class="tchip${multiFilter ? " is-filter" : ""}" data-filter-chip="${esc(filter.key)}"${dragAttrs}>${grip}<span class="chip-k">${esc(filter.key)}</span><span class="chip-o">${esc(op.label)}</span>${value}<button type="button" class="chip-x" data-chip-remove="${esc(filter.key)}" aria-label="Remove ${esc(filter.key)} filter">${icon("x")}</button></span>`;
     });
     const multiSort = view.sorts.length > 1;
     view.sorts.forEach((sort, idx) => {
@@ -2393,14 +2387,25 @@ import { loadCollapsedProfiles, setProfileCollapsed } from "/static/profile_stat
   let cellRawText = "";
   let cellPrettyText = "";
   let cellIsPretty = false;
+  let cellIsJson = false;
+
+  function renderCellBody() {
+    const body = $("#cell-body");
+    if (!body) return;
+    const text = cellIsPretty ? cellPrettyText : cellRawText;
+    if (cellIsJson && text.length <= 200000) body.innerHTML = highlightJson(text);
+    else body.textContent = text;
+  }
 
   function openCellModal(colName, value) {
     const modal = $("#cell-modal");
     if (!modal) return;
     cellReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    cellIsJson = false;
     if (typeof value === "object" && value !== null) {
       cellRawText = JSON.stringify(value);
       cellPrettyText = JSON.stringify(value, null, 2);
+      cellIsJson = true;
     } else {
       cellRawText = String(value);
       cellPrettyText = cellRawText;
@@ -2410,6 +2415,7 @@ import { loadCollapsedProfiles, setProfileCollapsed } from "/static/profile_stat
           const parsed = JSON.parse(trimmed);
           cellRawText = JSON.stringify(parsed);
           cellPrettyText = JSON.stringify(parsed, null, 2);
+          cellIsJson = true;
         } catch {
           // Leave non-JSON strings as-is
         }
@@ -2423,7 +2429,7 @@ import { loadCollapsedProfiles, setProfileCollapsed } from "/static/profile_stat
       toggleBtn.hidden = !canPretty;
       toggleBtn.textContent = cellIsPretty ? "Minify" : "Pretty";
     }
-    $("#cell-body").textContent = cellIsPretty ? cellPrettyText : cellRawText;
+    renderCellBody();
     modal.hidden = false;
     $("#cell-close")?.focus();
   }
@@ -2457,7 +2463,7 @@ import { loadCollapsedProfiles, setProfileCollapsed } from "/static/profile_stat
   $("#cell-format-toggle")?.addEventListener("click", () => {
     cellIsPretty = !cellIsPretty;
     $("#cell-format-toggle").textContent = cellIsPretty ? "Minify" : "Pretty";
-    $("#cell-body").textContent = cellIsPretty ? cellPrettyText : cellRawText;
+    renderCellBody();
   });
   $("#cell-copy")?.addEventListener("click", () => {
     copyTextWithFeedback($("#cell-body")?.textContent || "", $("#cell-copy"), "Cell value copied to your clipboard.");
@@ -2721,85 +2727,137 @@ import { loadCollapsedProfiles, setProfileCollapsed } from "/static/profile_stat
       refreshTable(block, clearAll);
     }
   });
-  let draggingSort = null;
-  function clearSortDropMarkers() {
-    $$(".tchip.is-sort").forEach((chip) => chip.classList.remove("is-dragging", "is-drop-before", "is-drop-after"));
+  let draggingChip = null;
+  function chipDragMeta(chip) {
+    if (!chip) return null;
+    if (chip.dataset.sortKey) return { kind: "sort", attr: "data-sort-key", key: chip.dataset.sortKey };
+    if (chip.dataset.filterChip) return { kind: "filter", attr: "data-filter-chip", key: chip.dataset.filterChip };
+    return null;
+  }
+  function chipRulesFor(view, kind) {
+    return kind === "sort" ? view.sorts : view.filters;
+  }
+  function clearChipDropMarkers() {
+    $$(".tchip.is-dragging").forEach((chip) => chip.classList.remove("is-dragging"));
+    $$(".tchip-shadow").forEach((el) => el.remove());
+  }
+  function ensureChipShadow(strip) {
+    if (!draggingChip || !strip) return null;
+    let shadow = strip.querySelector(".tchip-shadow");
+    if (!shadow) {
+      shadow = document.createElement("span");
+      shadow.className = "tchip-shadow";
+      shadow.setAttribute("aria-hidden", "true");
+    }
+    shadow.style.width = `${draggingChip.width}px`;
+    return shadow;
+  }
+  function placeChipShadow(strip, clientX) {
+    if (!draggingChip || !strip) return;
+    const shadow = ensureChipShadow(strip);
+    const siblings = [...strip.querySelectorAll(`.tchip[${draggingChip.attr}]`)].filter((el) => el !== draggingChip.el);
+    if (!siblings.length) return;
+    let insertBeforeEl = null;
+    for (const el of siblings) {
+      const rect = el.getBoundingClientRect();
+      if (clientX < rect.left + rect.width / 2) {
+        insertBeforeEl = el;
+        break;
+      }
+    }
+    if (insertBeforeEl) {
+      if (shadow.nextElementSibling !== insertBeforeEl) strip.insertBefore(shadow, insertBeforeEl);
+    } else {
+      const last = siblings[siblings.length - 1];
+      if (last.nextElementSibling !== shadow) last.after(shadow);
+    }
   }
   document.addEventListener("dragstart", (event) => {
-    const chip = event.target.closest?.(".tchip.is-sort[data-sort-key]");
-    if (!chip) return;
+    const chip = event.target.closest?.(".tchip[draggable='true']");
+    const meta = chipDragMeta(chip);
+    if (!chip || !meta) return;
     const block = blockForTableEvent(event);
     if (!block) return;
-    draggingSort = { blockId: block.id, key: chip.dataset.sortKey, scope: chip.closest("#expand-modal, .result-card") };
+    const strip = chip.closest(".tbl-chips");
+    draggingChip = {
+      ...meta,
+      blockId: block.id,
+      el: chip,
+      strip,
+      scope: chip.closest("#expand-modal, .result-card"),
+      width: Math.max(48, Math.round(chip.getBoundingClientRect().width)),
+    };
     chip.classList.add("is-dragging");
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setData("text/plain", chip.dataset.sortKey);
+      event.dataTransfer.setData("text/plain", meta.key);
     }
   });
   document.addEventListener("dragover", (event) => {
-    if (!draggingSort) return;
-    const target = event.target.closest?.(".tchip.is-sort[data-sort-key]");
-    if (!target || target.dataset.sortKey === draggingSort.key) return;
+    if (!draggingChip) return;
+    const strip = event.target.closest?.(".tbl-chips");
+    if (!strip || strip !== draggingChip.strip) return;
     const block = blockForTableEvent(event);
-    if (!block || block.id !== draggingSort.blockId) return;
+    if (!block || block.id !== draggingChip.blockId) return;
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
-    const rect = target.getBoundingClientRect();
-    const after = event.clientX > rect.left + rect.width / 2;
-    $$(".tchip.is-sort", draggingSort.scope || document).forEach((chip) => {
-      if (chip !== target) chip.classList.remove("is-drop-before", "is-drop-after");
-    });
-    target.classList.toggle("is-drop-before", !after);
-    target.classList.toggle("is-drop-after", after);
+    placeChipShadow(strip, event.clientX);
   });
   document.addEventListener("dragleave", (event) => {
-    const target = event.target.closest?.(".tchip.is-sort[data-sort-key]");
-    if (target && !target.contains(event.relatedTarget)) {
-      target.classList.remove("is-drop-before", "is-drop-after");
+    if (!draggingChip) return;
+    const strip = event.target.closest?.(".tbl-chips");
+    if (strip && strip === draggingChip.strip && !strip.contains(event.relatedTarget)) {
+      strip.querySelector(".tchip-shadow")?.remove();
     }
   });
   document.addEventListener("drop", (event) => {
-    if (!draggingSort) return;
-    const target = event.target.closest?.(".tchip.is-sort[data-sort-key]");
-    if (!target || target.dataset.sortKey === draggingSort.key) return;
+    if (!draggingChip) return;
+    const strip = event.target.closest?.(".tbl-chips");
+    if (!strip || strip !== draggingChip.strip) return;
     const block = blockForTableEvent(event);
-    if (!block || block.id !== draggingSort.blockId) return;
+    if (!block || block.id !== draggingChip.blockId) return;
     event.preventDefault();
+    placeChipShadow(strip, event.clientX);
+    const shadow = strip.querySelector(".tchip-shadow");
     const view = tableView(block);
-    const fromIdx = view.sorts.findIndex((rule) => rule.key === draggingSort.key);
-    let toIdx = view.sorts.findIndex((rule) => rule.key === target.dataset.sortKey);
-    if (fromIdx < 0 || toIdx < 0) return;
-    const rect = target.getBoundingClientRect();
-    const after = event.clientX > rect.left + rect.width / 2;
-    const [moved] = view.sorts.splice(fromIdx, 1);
-    toIdx = view.sorts.findIndex((rule) => rule.key === target.dataset.sortKey);
-    view.sorts.splice(after ? toIdx + 1 : toIdx, 0, moved);
-    clearSortDropMarkers();
-    draggingSort = null;
-    refreshTable(block, target);
+    const rules = chipRulesFor(view, draggingChip.kind);
+    const fromIdx = rules.findIndex((rule) => rule.key === draggingChip.key);
+    if (fromIdx >= 0 && shadow) {
+      let targetIdx = 0;
+      for (const child of strip.children) {
+        if (child === shadow) break;
+        if (child !== draggingChip.el && child.hasAttribute?.(draggingChip.attr)) targetIdx += 1;
+      }
+      const [moved] = rules.splice(fromIdx, 1);
+      rules.splice(Math.max(0, Math.min(targetIdx, rules.length)), 0, moved);
+    }
+    const scope = draggingChip.scope;
+    clearChipDropMarkers();
+    draggingChip = null;
+    refreshTable(block, scope);
   });
   document.addEventListener("dragend", () => {
-    clearSortDropMarkers();
-    draggingSort = null;
+    clearChipDropMarkers();
+    draggingChip = null;
   });
   document.addEventListener("keydown", (event) => {
-    const chip = event.target.closest?.(".tchip.is-sort[data-sort-key]");
-    if (!chip || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+    const chip = event.target.closest?.(".tchip[draggable='true']");
+    const meta = chipDragMeta(chip);
+    if (!chip || !meta || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
     const block = blockForTableEvent(event);
     if (!block) return;
     const view = tableView(block);
-    if (view.sorts.length < 2) return;
-    const idx = view.sorts.findIndex((rule) => rule.key === chip.dataset.sortKey);
+    const rules = chipRulesFor(view, meta.kind);
+    if (rules.length < 2) return;
+    const idx = rules.findIndex((rule) => rule.key === meta.key);
     const nextIdx = event.key === "ArrowLeft" ? idx - 1 : idx + 1;
-    if (idx < 0 || nextIdx < 0 || nextIdx >= view.sorts.length) return;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= rules.length) return;
     event.preventDefault();
-    const [moved] = view.sorts.splice(idx, 1);
-    view.sorts.splice(nextIdx, 0, moved);
-    const key = moved.key;
+    const [moved] = rules.splice(idx, 1);
+    rules.splice(nextIdx, 0, moved);
     const scope = chip.closest("#expand-modal, .result-card");
     refreshTable(block, chip);
-    scope?.querySelector(`.tchip.is-sort[data-sort-key="${CSS.escape(key)}"]`)?.focus();
+    scope?.querySelector(`.tchip[${meta.attr}="${CSS.escape(moved.key)}"]`)?.focus();
   });
   document.addEventListener("input", (event) => {
     const input = event.target.closest?.("[data-op-value]");
@@ -3163,7 +3221,6 @@ import { loadCollapsedProfiles, setProfileCollapsed } from "/static/profile_stat
   applyInspectorWidth(initialLayout.inspectorWidth);
   syncPanelAria();
 
-  $("#theme-toggle").setAttribute("aria-label", document.documentElement.dataset.theme === "dawn" ? "Switch to void theme" : "Switch to daylight theme");
   history = loadHistory();
   updateTelemetry();
   updateConnectionUI();

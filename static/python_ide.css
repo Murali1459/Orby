@@ -457,7 +457,7 @@ footer, .python-footer { background: var(--glass); border-top: 1px solid var(--l
   color: #fff; font-weight: 560;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 10px 26px -12px var(--accent-edge);
 }
-.python-copy, .python-logout { border: 1px solid var(--line); border-radius: var(--r-sm); background: transparent; color: var(--text-3); font-weight: 500; }
+.python-copy, .python-logout { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; border: 1px solid var(--line); border-radius: var(--r-sm); background: transparent; color: var(--text-3); font-weight: 500; }
 .python-copy:hover, .python-logout:hover { background: var(--hover); border-color: var(--line-strong); color: var(--text); }
 .auth-badge { color: var(--ok); }
 
@@ -471,9 +471,10 @@ footer, .python-footer { background: var(--glass); border-top: 1px solid var(--l
 .pane-section { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .pane-section + .pane-section { border-top: 1px solid var(--line); }
 .pane-section .preset-list { flex: 1; }
-.script-item { cursor: pointer; }
+.script-item { cursor: pointer; grid-template-columns: auto minmax(0, 1fr) auto; padding: 8px 10px; min-height: 50px; }
+.script-item .script-badge { color: var(--accent-2); border-color: var(--accent-edge); background: var(--accent-soft); }
 .script-item.is-active { border-color: var(--accent-edge); background: var(--accent-soft); color: var(--text); }
 .script-item .script-name { color: var(--text); font-size: var(--fs-sm); font-weight: 500; }
 .script-item .script-meta { color: var(--text-4); font: 400 var(--fs-2xs)/1.35 var(--mono); }
-.script-item .script-delete { border: 0; background: none; color: var(--text-4); width: 22px; height: 22px; border-radius: var(--r-xs); display: grid; place-items: center; }
+.script-item .script-delete { border: 0; background: none; color: var(--text-4); width: 24px; height: 24px; border-radius: var(--r-xs); display: grid; place-items: center; font-size: 14px; }
 .script-item .script-delete:hover { background: var(--danger-soft); color: var(--danger); }

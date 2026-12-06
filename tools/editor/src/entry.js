@@ -14,9 +14,11 @@ import {
   syntaxHighlighting,
   HighlightStyle,
   bracketMatching,
+  indentUnit,
 } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
 import {
+  acceptCompletion,
   autocompletion,
   completionKeymap,
   closeBrackets,
@@ -345,12 +347,13 @@ export function createPython({ parent, value = "", onRun, onChange }) {
         bracketMatching(),
         closeBrackets(),
         EditorState.tabSize.of(4),
+        indentUnit.of("    "),
         pythonMode,
         syntaxHighlighting(ideHighlight),
         autocompletion({ override: [completionSource], activateOnTyping: true }),
         ideTheme,
         keymap.of([
-          { key: "Tab", run: (v) => { startCompletion(v); return true; } },
+          { key: "Tab", run: acceptCompletion },
           ...closeBracketsKeymap,
           ...completionKeymap,
           ...historyKeymap,

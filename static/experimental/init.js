@@ -1,8 +1,7 @@
 (() => {
   try {
     const root = document.documentElement;
-    const theme = localStorage.getItem("orby_mock_theme");
-    if (theme === "dawn" || theme === "void") root.dataset.theme = theme;
+    root.dataset.theme = "void";
 
     const saved = JSON.parse(localStorage.getItem("orby_exp_layout_v1") || "null");
     if (!saved || typeof saved !== "object") return;
