@@ -93,6 +93,8 @@ func (server *server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 		server.adminHandler(writer, request)
 	case request.URL.Path == "/events":
 		server.eventsStream(writer, request)
+	case request.URL.Path == "/runner" || strings.HasPrefix(request.URL.Path, "/runner/"):
+		server.runnerHandler(writer, request)
 	case pythonIDE.Enabled && (request.URL.Path == pythonIDE.Path || strings.HasPrefix(request.URL.Path, pythonIDE.Path+"/")):
 		server.pythonIDE(writer, request)
 	case request.URL.Path == "/":

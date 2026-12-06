@@ -57,7 +57,7 @@ Orby integrates with Aerospike and Redis using their native Go client librariesâ
     </td>
     <td align="center" width="33%">
       <img src="./static/screenshots/orby-runner.png" alt="Orby Script Runner executing a parameterized Python script with live SSE output">
-      <br><sub><strong>Script Runner</strong> (<code>&lt;path&gt;/run</code>)</sub>
+      <br><sub><strong>Script Runner</strong> (<code>/runner</code>)</sub>
     </td>
   </tr>
 </table>

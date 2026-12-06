@@ -11,14 +11,7 @@ const editor = source.closest(".editor");
 const presetFilter = document.getElementById("preset-filter");
 const presetList = document.getElementById("preset-list");
 
-const THEME_KEY = "orby_mock_theme";
-const savedTheme = localStorage.getItem(THEME_KEY);
-if (savedTheme === "void" || savedTheme === "dawn") document.documentElement.dataset.theme = savedTheme;
-document.getElementById("theme-toggle")?.addEventListener("click", () => {
-  const next = document.documentElement.dataset.theme === "dawn" ? "void" : "dawn";
-  document.documentElement.dataset.theme = next;
-  try { localStorage.setItem(THEME_KEY, next); } catch {}
-});
+document.documentElement.dataset.theme = "void";
 
 const py = window.OrbyEditor.createPython({
   parent: document.getElementById("cm-host"),
@@ -217,13 +210,111 @@ function renderScripts() {
   scriptCount.textContent = String(scripts.length);
   scriptList.innerHTML = list.map((s) => `<button type="button" class="preset-item script-item${s.id === selectedScript ? " is-active" : ""}" data-script-id="${esc(s.id)}" title="${esc(s.name)}"><span class="preset-badge script-badge" aria-hidden="true">PY</span><span class="preset-copy"><strong class="script-name">${esc(s.name)}</strong><small class="script-meta">${new Date(s.updated).toLocaleDateString()}</small></span><span class="script-delete" data-delete-id="${esc(s.id)}" title="Delete script" aria-label="Delete ${esc(s.name)}">×</span></button>`).join("") || `<p class="preset-empty">No saved scripts.</p>`;
 }
+const ideModal = document.getElementById("ide-modal");
+const ideModalEyebrow = document.getElementById("ide-modal-eyebrow");
+const ideModalTitle = document.getElementById("ide-modal-title");
+const ideModalMsg = document.getElementById("ide-modal-message");
+const ideModalForm = document.getElementById("ide-modal-form");
+const ideModalInputWrap = document.getElementById("ide-modal-input-wrap");
+const ideModalInput = document.getElementById("ide-modal-input");
+const ideModalError = document.getElementById("ide-modal-error");
+const ideModalClose = document.getElementById("ide-modal-close");
+const ideModalCancel = document.getElementById("ide-modal-cancel");
+const ideModalConfirm = document.getElementById("ide-modal-confirm");
+const ideToast = document.getElementById("ide-toast");
+const ideToastText = document.getElementById("ide-toast-text");
+let toastTimer = 0;
+
+function showToast(msg, kind = "ok") {
+  if (!ideToast || !ideToastText) return;
+  clearTimeout(toastTimer);
+  ideToastText.textContent = msg;
+  ideToast.dataset.kind = kind;
+  ideToast.hidden = false;
+  toastTimer = setTimeout(() => { ideToast.hidden = true; }, 2800);
+}
+
+function openIdeDialog({ eyebrow = "Saved Scripts", title, message = "", confirmLabel = "Confirm", danger = false, showInput = false, defaultValue = "", onSubmit }) {
+  if (!ideModal || !ideModalForm) return Promise.resolve(false);
+  ideModalEyebrow.textContent = eyebrow;
+  ideModalTitle.textContent = title;
+  ideModalMsg.textContent = message;
+  ideModalMsg.hidden = !message;
+  ideModalInputWrap.hidden = !showInput;
+  ideModalInput.required = showInput;
+  ideModalInput.value = showInput ? defaultValue : "";
+  ideModalError.hidden = true;
+  ideModalError.textContent = "";
+  ideModalConfirm.textContent = confirmLabel;
+  ideModalConfirm.classList.toggle("is-danger", danger);
+  ideModal.hidden = false;
+  if (showInput) {
+    ideModalInput.focus();
+    ideModalInput.select();
+  } else {
+    ideModalConfirm.focus();
+  }
+  return new Promise((resolve) => {
+    const cleanup = (result) => {
+      ideModal.hidden = true;
+      ideModalForm.onsubmit = null;
+      ideModalCancel.onclick = null;
+      ideModalClose.onclick = null;
+      ideModal.onclick = null;
+      document.removeEventListener("keydown", onKey);
+      resolve(result);
+    };
+    const onKey = (e) => { if (e.key === "Escape") cleanup(false); };
+    ideModalCancel.onclick = () => cleanup(false);
+    ideModalClose.onclick = () => cleanup(false);
+    ideModal.onclick = (e) => { if (e.target === ideModal) cleanup(false); };
+    document.addEventListener("keydown", onKey);
+    ideModalForm.onsubmit = async (e) => {
+      e.preventDefault();
+      ideModalError.hidden = true;
+      ideModalConfirm.disabled = true;
+      try {
+        const errMsg = await onSubmit(showInput ? ideModalInput.value.trim() : "");
+        if (errMsg) {
+          ideModalError.textContent = errMsg;
+          ideModalError.hidden = false;
+          return;
+        }
+        cleanup(true);
+      } finally {
+        ideModalConfirm.disabled = false;
+      }
+    };
+  });
+}
+
+async function deleteScriptById(id) {
+  if (!id) return;
+  await openIdeDialog({
+    eyebrow: "Saved Scripts",
+    title: `Delete "${id}.py"?`,
+    message: "This removes the script from Saved Scripts and the Runner immediately.",
+    confirmLabel: "Delete script",
+    danger: true,
+    onSubmit: async () => {
+      const response = await fetch(`${SCRIPTS_BASE}/scripts/${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        return err.error || `Unable to delete "${id}.py".`;
+      }
+      if (selectedScript === id) selectedScript = "";
+      await refreshScripts();
+      showToast(`Deleted ${id}.py`);
+      return "";
+    },
+  });
+}
+
 scriptFilter?.addEventListener("input", renderScripts);
 scriptList?.addEventListener("click", async (event) => {
   const del = event.target.closest("[data-delete-id]");
   if (del) {
-    await fetch(`${SCRIPTS_BASE}/scripts/${del.dataset.deleteId}`, { method: "DELETE" });
-    if (selectedScript === del.dataset.deleteId) selectedScript = "";
-    await refreshScripts();
+    await deleteScriptById(del.dataset.deleteId);
     return;
   }
   const item = event.target.closest("[data-script-id]");
@@ -234,20 +325,30 @@ scriptList?.addEventListener("click", async (event) => {
   if (data.source) { py.setValue(data.source); source.value = data.source; }
   renderScripts();
 });
-saveScriptBtn?.addEventListener("click", async () => {
-  const name = prompt("Save script as:", selectedScript || "my-script");
-  if (!name) return;
-  const response = await fetch(`${SCRIPTS_BASE}/scripts`, {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name, source: py.getValue() }),
+saveScriptBtn?.addEventListener("click", () => {
+  openIdeDialog({
+    eyebrow: "Saved Scripts",
+    title: "Save script",
+    message: "Saved scripts become available in /runner immediately.",
+    confirmLabel: "Save script",
+    showInput: true,
+    defaultValue: selectedScript || "my-script",
+    onSubmit: async (name) => {
+      if (!name) return "Enter a script name.";
+      const response = await fetch(`${SCRIPTS_BASE}/scripts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, source: py.getValue() }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.id) {
+        return data.error || "Unable to save script.";
+      }
+      await refreshScripts(data.id);
+      showToast(`Saved ${data.id}.py`);
+      return "";
+    },
   });
-  const data = await response.json();
-  if (data.id) await refreshScripts(data.id);
 });
-deleteScriptBtn?.addEventListener("click", async () => {
-  if (!selectedScript) return;
-  await fetch(`${SCRIPTS_BASE}/scripts/${selectedScript}`, { method: "DELETE" });
-  selectedScript = "";
-  await refreshScripts();
-});
+deleteScriptBtn?.addEventListener("click", () => deleteScriptById(selectedScript));
 refreshScripts();

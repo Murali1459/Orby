@@ -1,6 +1,6 @@
 # Writing & Converting Scripts for Orby Script Runner (Agent Guide)
 
-This guide defines the exact rules for creating new Orby scripts or converting existing Python scripts so they work cleanly in the Orby Script Runner (`<basePath>/run`).
+This guide defines the exact rules for creating new Orby scripts or converting existing Python scripts so they work cleanly in the Orby Script Runner (`/runner`).
 
 ---
 
@@ -15,7 +15,40 @@ This guide defines the exact rules for creating new Orby scripts or converting e
 
 ---
 
-## 2. Argument Declaration Contract (`ARGS`)
+## 2. Script Description / README
+
+The Script Runner inspects scripts statically and shows documentation in two places:
+- **On hover** over a script in the left library rail (tooltip preview).
+- **On selection** in a **README** card above the parameter inputs.
+
+Document each script using **either**:
+1. A standard Python top-level **module docstring** (`"""..."""`) — *recommended*:
+   ```python
+   """
+   Audit stale session keys in Redis without modifying data.
+
+   Scans keys matching `pattern` across the selected preset and prints
+   TTL distribution and the largest keys found.
+   """
+   ```
+2. Or a top-level literal string assignment named `README` or `DESCRIPTION` (useful if you want a separate runtime README string):
+   ```python
+   DESCRIPTION = "Audit stale session keys in Redis."
+   # or multi-line:
+   README = """
+   Audit stale session keys in Redis without modifying data.
+
+   Pass `limit=100` for a quick sample before running a larger scan.
+   """
+   ```
+
+Notes:
+- Precedence is `README` -> `DESCRIPTION` -> top-level module docstring (`ast.get_docstring`).
+- Keep values as pure string literals (no f-strings, `+` concatenation, or variables) so static AST parsing extracts them without executing code.
+
+---
+
+## 3. Argument Declaration Contract (`ARGS`)
 
 The Script Runner inspects scripts **statically** using Python `ast.parse` + `ast.literal_eval` (without executing any code) to build the **Argument → Value** form.
 
@@ -91,7 +124,7 @@ ARGS = {
 
 ---
 
-## 3. Reading Injected Inputs (`args`)
+## 4. Reading Injected Inputs (`args`)
 
 At runtime, Orby injects a global dictionary named **`args`** containing the JSON-decoded form values before executing the script:
 
@@ -101,7 +134,7 @@ At runtime, Orby injects a global dictionary named **`args`** containing the JSO
 
 ---
 
-## 4. Talking to Databases via `from orby import ...`
+## 5. Talking to Databases via `from orby import ...`
 
 Orby executes scripts without exposing server credentials or arbitrary host network config in Python. Use the built-in `orby` runtime module (injected into `sys.modules["orby"]`) to query **preset connections** defined in `connections.json`:
 
@@ -129,7 +162,7 @@ from orby import client, connections
 
 ---
 
-## 5. Streaming Output over SSE
+## 6. Streaming Output over SSE
 
 Script stdout and stderr are streamed live to the browser over Server-Sent Events (`text/event-stream`):
 
@@ -146,7 +179,7 @@ Script stdout and stderr are streamed live to the browser over Server-Sent Event
 
 ---
 
-## 6. Runtime Constraints
+## 7. Runtime Constraints
 
 Scripts run via `python3 -I -u` in an isolated temporary directory with:
 - Clean environment: `PATH=/usr/bin:/bin`, `PYTHONIOENCODING=utf-8`, `PYTHONUNBUFFERED=1` (host env vars like API keys or `HOME` are **not** inherited).
@@ -155,12 +188,13 @@ Scripts run via `python3 -I -u` in an isolated temporary directory with:
 
 ---
 
-## 7. Checklist: Converting an Existing Python Script to Orby
+## 8. Checklist: Converting an Existing Python Script to Orby
 
 When asked to convert a standalone script into an Orby Script Runner script:
 
 1. **Choose a valid filename:** save under `python-scripts/<slug>.py` matching `^[a-z0-9][a-z0-9_-]{0,63}$`.
-2. **Replace CLI/env inputs with `ARGS` + `args`:**
+2. **Add a top-level docstring (`"""..."""`) or `README` / `DESCRIPTION` literal:** explain what the script does and any safety notes so operators see it on hover and selection.
+3. **Replace CLI/env inputs with `ARGS` + `args`:**
    - Remove `argparse`, `sys.argv`, `click`, `typer`, and `os.getenv(...)` input flags.
    - Add a top-level literal `ARGS = {...}` dictionary with `type`, `default`, `required`, `choices`, `placeholder`, and `help`.
    - Read runtime inputs from `args[...]` / `args.get(...)` (handling `None` for optional args).
@@ -174,12 +208,12 @@ When asked to convert a standalone script into an Orby Script Runner script:
    - Check `ARGS` parses with `ast.literal_eval`:
      `python3 -c 'import ast; tree = ast.parse(open("python-scripts/<id>.py").read()); ...'`
    - Test metadata + SSE execution against the running Orby server:
-     - `GET <basePath>/scripts/<id>` returns expected `args`
-     - `POST <basePath>/run` (`Accept: text/event-stream`) with `{"scriptId": "<id>", "args": {...}}` returns `event: start`, `event: output`, and `event: done` with `"ok":true`.
+     - `GET /runner/scripts/<id>` returns expected `args` and `description`
+     - `POST /runner` (`Accept: text/event-stream`) with `{"scriptId": "<id>", "args": {...}}` returns `event: start`, `event: output`, and `event: done` with `"ok":true`.
 
 ---
 
-## 8. Before / After Conversion Example
+## 9. Before / After Conversion Example
 
 ### Before (standalone script)
 

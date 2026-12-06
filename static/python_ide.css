@@ -411,17 +411,6 @@ kbd { min-width: 22px; height: 22px; display: inline-grid; place-items: center; 
 
 #run, .python-login-card form button { color: #fff; }
 
-.python-theme {
-  width: 30px; height: 30px;
-  display: grid; place-items: center;
-  border: 1px solid var(--line); border-radius: var(--r-sm);
-  background: transparent; color: var(--text-3); font-size: 14px;
-}
-.python-theme:hover { background: var(--hover); color: var(--text); }
-.python-theme .theme-sun { display: none; }
-[data-theme="dawn"] .python-theme .theme-moon { display: none; }
-[data-theme="dawn"] .python-theme .theme-sun { display: block; }
-
 body {
   background:
     radial-gradient(1100px 620px at 50% -14%, var(--accent-soft), transparent 62%),
@@ -478,3 +467,117 @@ footer, .python-footer { background: var(--glass); border-top: 1px solid var(--l
 .script-item .script-meta { color: var(--text-4); font: 400 var(--fs-2xs)/1.35 var(--mono); }
 .script-item .script-delete { border: 0; background: none; color: var(--text-4); width: 24px; height: 24px; border-radius: var(--r-xs); display: grid; place-items: center; font-size: 14px; }
 .script-item .script-delete:hover { background: var(--danger-soft); color: var(--danger); }
+
+.ide-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(5, 6, 11, .72);
+  backdrop-filter: blur(8px);
+}
+.ide-modal-backdrop[hidden] { display: none; }
+.ide-modal {
+  width: min(420px, 100%);
+  padding: 20px;
+  border-radius: var(--r-xl);
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  box-shadow: var(--shadow-pop);
+  display: grid;
+  gap: 12px;
+}
+.ide-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ide-modal-eyebrow {
+  margin: 0 0 3px;
+  color: var(--accent-2);
+  font: 600 var(--fs-2xs)/1 var(--mono);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.ide-modal-head h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-lg);
+  font-weight: 560;
+}
+.ide-modal-close {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-3);
+  font-size: 13px;
+}
+.ide-modal-close:hover { background: var(--hover); color: var(--text); border-color: var(--line-strong); }
+.ide-modal-msg { margin: 0; color: var(--text-2); font-size: var(--fs-sm); line-height: 1.5; }
+.ide-modal-form { display: grid; gap: 12px; }
+.ide-modal-form label { display: grid; gap: 6px; color: var(--text-2); font-size: var(--fs-xs); }
+.ide-modal-form input {
+  width: 100%;
+  height: 36px;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--raised);
+  color: var(--text);
+  font: 400 var(--fs-sm)/1 var(--mono);
+  outline: none;
+}
+.ide-modal-form input:focus { border-color: var(--accent-edge); box-shadow: 0 0 0 2px var(--accent-soft); }
+.ide-modal-error {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--danger);
+  border-radius: var(--r-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--fs-xs);
+}
+.ide-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.ide-modal-actions .python-copy { height: 34px; padding: 0 14px; font-size: var(--fs-sm); }
+#ide-modal-confirm {
+  height: 34px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: linear-gradient(135deg, var(--accent-2), var(--accent) 60%, var(--accent-3));
+  color: #fff;
+  font-size: var(--fs-sm);
+  font-weight: 560;
+}
+#ide-modal-confirm.is-danger {
+  background: var(--danger);
+}
+.ide-toast {
+  position: fixed;
+  right: 18px;
+  bottom: 70px;
+  z-index: 90;
+  padding: 9px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--fs-xs);
+}
+.ide-toast[data-kind="error"] {
+  border-color: var(--danger);
+  color: var(--danger);
+}

@@ -2,6 +2,7 @@
   try {
     const root = document.documentElement;
     root.dataset.theme = "void";
+    try { localStorage.removeItem("orby_mock_theme"); } catch {}
 
     const saved = JSON.parse(localStorage.getItem("orby_exp_layout_v1") || "null");
     if (!saved || typeof saved !== "object") return;

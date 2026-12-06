@@ -44,6 +44,7 @@ var (
 	errInvalidAdminInput        = errors.New("invalid admin username or password")
 	errAdminNotFound            = errors.New("admin not found")
 	errLastAdmin                = errors.New("cannot delete the last admin")
+	errSameTemporaryPassword    = errors.New("new password must differ from your temporary password")
 	errProfileNotFound          = errors.New("profile not found")
 	errProfileNotEmpty          = errors.New("profile still contains connections")
 	errConnectionNotFound       = errors.New("connection not found")
@@ -55,10 +56,23 @@ var (
 var slugNonAlnum = regexp.MustCompile(`[^a-z0-9_-]+`)
 
 type scriptMeta struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Updated int64  `json:"updated"`
-	Size    int64  `json:"size"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Updated     int64  `json:"updated"`
+	Size        int64  `json:"size"`
+	Description string `json:"description,omitempty"`
+	SavedBy     string `json:"savedBy,omitempty"`
+	UpdatedBy   string `json:"updatedBy,omitempty"`
+}
+
+func scriptAuthor(savedBy, updatedBy string) string {
+	if u := strings.TrimSpace(updatedBy); u != "" {
+		return u
+	}
+	if s := strings.TrimSpace(savedBy); s != "" {
+		return s
+	}
+	return "Anonymous"
 }
 
 type backupManifest struct {
@@ -288,6 +302,9 @@ func cloneStateFile(src presetConfigFile) presetConfigFile {
 		Version:   src.Version,
 		PythonIDE: src.PythonIDE,
 	}
+	if len(src.Scripts) > 0 {
+		out.Scripts = maps.Clone(src.Scripts)
+	}
 	if len(src.Admins) > 0 {
 		out.Admins = slices.Clone(src.Admins)
 	}
@@ -340,17 +357,22 @@ func (store *jsonStateStore) PythonIDE() pythonIDEConfig {
 	return store.state.PythonIDE
 }
 
+func adminView(admin adminUser) adminUserView {
+	return adminUserView{
+		ID:                admin.ID,
+		Username:          admin.Username,
+		MustResetPassword: admin.MustResetPassword,
+		CreatedAt:         admin.CreatedAt,
+		UpdatedAt:         admin.UpdatedAt,
+	}
+}
+
 func (store *jsonStateStore) Admins() []adminUserView {
 	store.mu.RLock()
 	defer store.mu.RUnlock()
 	views := make([]adminUserView, 0, len(store.state.Admins))
 	for _, admin := range store.state.Admins {
-		views = append(views, adminUserView{
-			ID:        admin.ID,
-			Username:  admin.Username,
-			CreatedAt: admin.CreatedAt,
-			UpdatedAt: admin.UpdatedAt,
-		})
+		views = append(views, adminView(admin))
 	}
 	return views
 }
@@ -364,6 +386,17 @@ func (store *jsonStateStore) HasAdmins() bool {
 func (store *jsonStateStore) HasAdminID(id string) bool {
 	_, ok := store.AdminPasswordHash(id)
 	return ok
+}
+
+func (store *jsonStateStore) AdminMustResetPassword(id string) bool {
+	store.mu.RLock()
+	defer store.mu.RUnlock()
+	for _, admin := range store.state.Admins {
+		if admin.ID == id {
+			return admin.MustResetPassword
+		}
+	}
+	return false
 }
 
 func (store *jsonStateStore) AdminPasswordHash(id string) (string, bool) {
@@ -388,12 +421,7 @@ func (store *jsonStateStore) VerifyAdmin(username, password string) (adminUserVi
 			continue
 		}
 		if bcrypt.CompareHashAndPassword([]byte(admin.PasswordHash), []byte(password)) == nil {
-			return adminUserView{
-				ID:        admin.ID,
-				Username:  admin.Username,
-				CreatedAt: admin.CreatedAt,
-				UpdatedAt: admin.UpdatedAt,
-			}, true
+			return adminView(admin), true
 		}
 	}
 	return adminUserView{}, false
@@ -405,57 +433,57 @@ func (store *jsonStateStore) BootstrapAdmin(username, password string) (adminUse
 	if len(store.state.Admins) > 0 {
 		return adminUserView{}, errSetupAlreadyCompleted
 	}
-	return store.createAdminLocked(username, password)
+	return store.createAdminLocked(username, password, false)
 }
 
 func (store *jsonStateStore) CreateAdmin(username, password string) (adminUserView, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	return store.createAdminLocked(username, password)
+	return store.createAdminLocked(username, password, true)
 }
 
-func (store *jsonStateStore) createAdminLocked(username, password string) (adminUserView, error) {
+func (store *jsonStateStore) createAdminLocked(username, password string, mustReset bool) (adminUserView, error) {
 	admin, err := newAdminUser(username, password)
 	if err != nil {
 		return adminUserView{}, err
 	}
+	admin.MustResetPassword = mustReset
 	next := cloneStateFile(store.state)
 	next.Version = currentStateVersion
 	next.Admins = append(next.Admins, admin)
 	if err := store.commitLocked(next); err != nil {
 		return adminUserView{}, err
 	}
-	return adminUserView{
-		ID:        admin.ID,
-		Username:  admin.Username,
-		CreatedAt: admin.CreatedAt,
-		UpdatedAt: admin.UpdatedAt,
-	}, nil
+	return adminView(admin), nil
 }
 
-func (store *jsonStateStore) UpdateAdminPassword(id, newPassword string) error {
+func (store *jsonStateStore) UpdateAdminPassword(id, newPassword string, mustReset bool) error {
 	if len(newPassword) < 6 || len(newPassword) > 128 {
 		return fmt.Errorf("%w: password must be 6 to 128 characters", errInvalidAdminInput)
+	}
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	next := cloneStateFile(store.state)
+	targetIdx := -1
+	for i := range next.Admins {
+		if next.Admins[i].ID == id {
+			targetIdx = i
+			break
+		}
+	}
+	if targetIdx < 0 {
+		return errAdminNotFound
+	}
+	if !mustReset && next.Admins[targetIdx].MustResetPassword && bcrypt.CompareHashAndPassword([]byte(next.Admins[targetIdx].PasswordHash), []byte(newPassword)) == nil {
+		return errSameTemporaryPassword
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
 	if err != nil {
 		return err
 	}
-	store.mu.Lock()
-	defer store.mu.Unlock()
-	next := cloneStateFile(store.state)
-	found := false
-	for i := range next.Admins {
-		if next.Admins[i].ID == id {
-			next.Admins[i].PasswordHash = string(hash)
-			next.Admins[i].UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-			found = true
-			break
-		}
-	}
-	if !found {
-		return errAdminNotFound
-	}
+	next.Admins[targetIdx].PasswordHash = string(hash)
+	next.Admins[targetIdx].MustResetPassword = mustReset
+	next.Admins[targetIdx].UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	return store.commitLocked(next)
 }
 
@@ -707,13 +735,32 @@ func (store *jsonStateStore) ListScripts() ([]scriptMeta, error) {
 			updated = info.ModTime().UnixMilli()
 			size = info.Size()
 		}
-		items = append(items, scriptMeta{ID: id, Name: id, Updated: updated, Size: size})
+		meta := store.state.Scripts[id]
+		items = append(items, scriptMeta{
+			ID:          id,
+			Name:        id,
+			Updated:     updated,
+			Size:        size,
+			Description: readScriptHeaderDescription(filepath.Join(dir, entry.Name())),
+			SavedBy:     meta.SavedBy,
+			UpdatedBy:   meta.UpdatedBy,
+		})
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
 	return items, nil
 }
 
+func (store *jsonStateStore) ScriptAudit(id string) scriptAuditMeta {
+	store.mu.RLock()
+	defer store.mu.RUnlock()
+	return store.state.Scripts[id]
+}
+
 func (store *jsonStateStore) SaveScript(name, source string) (string, error) {
+	return store.SaveScriptBy(name, source, "")
+}
+
+func (store *jsonStateStore) SaveScriptBy(name, source, actor string) (string, error) {
 	id := scriptSlug(name)
 	if !scriptIDPattern.MatchString(id) || strings.TrimSpace(source) == "" {
 		return "", fmt.Errorf("a valid script name and non-empty source are required")
@@ -721,14 +768,36 @@ func (store *jsonStateStore) SaveScript(name, source string) (string, error) {
 	if len(source) > maxPythonSourceBytes {
 		return "", fmt.Errorf("script exceeds maximum size")
 	}
+	actor = strings.TrimSpace(actor)
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	dir, err := store.ScriptsDir()
 	if err != nil {
 		return "", err
 	}
-	if err := writeFileAtomic(filepath.Join(dir, id+".py"), []byte(source), 0o600); err != nil {
+	destPath := filepath.Join(dir, id+".py")
+	_, fileExistsErr := os.Stat(destPath)
+	fileExisted := fileExistsErr == nil
+	existingMeta, hasMeta := store.state.Scripts[id]
+	if err := writeFileAtomic(destPath, []byte(source), 0o600); err != nil {
 		return "", err
+	}
+	if actor != "" {
+		next := cloneStateFile(store.state)
+		if next.Scripts == nil {
+			next.Scripts = map[string]scriptAuditMeta{}
+		}
+		if !fileExisted && !hasMeta {
+			next.Scripts[id] = scriptAuditMeta{SavedBy: actor}
+		} else {
+			next.Scripts[id] = scriptAuditMeta{
+				SavedBy:   existingMeta.SavedBy,
+				UpdatedBy: actor,
+			}
+		}
+		if err := store.commitLocked(next); err != nil {
+			return "", err
+		}
 	}
 	return id, nil
 }
@@ -748,6 +817,13 @@ func (store *jsonStateStore) DeleteScript(id string) error {
 			return fmt.Errorf("script not found")
 		}
 		return err
+	}
+	if _, hasMeta := store.state.Scripts[id]; hasMeta {
+		next := cloneStateFile(store.state)
+		delete(next.Scripts, id)
+		if err := store.commitLocked(next); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -5,15 +5,8 @@
   const esc = (v) =>
     String(v ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 
-  const THEME_KEY = "orby_mock_theme";
   let state = { version: 0, currentAdmin: {}, admins: [], profiles: [], tools: [], pythonIde: { enabled: false, path: "/_orby/python" }, scripts: [] };
   let editingConnID = "";
-
-  $("#theme-toggle")?.addEventListener("click", () => {
-    const next = document.documentElement.dataset.theme === "dawn" ? "void" : "dawn";
-    document.documentElement.dataset.theme = next;
-    try { localStorage.setItem(THEME_KEY, next); } catch { /* ignore */ }
-  });
 
   let toastTimer = 0;
 
@@ -204,8 +197,7 @@
     return out;
   }
 
-  function renderProfileSelect() {
-    const sel = $("#conn-profile");
+  function renderProfileSelect(sel = $("#conn-profile")) {
     if (!sel) return;
     const prev = sel.value;
     const profiles = state.profiles || [];
@@ -217,19 +209,36 @@
     if (profiles.some((p) => p.id === prev)) sel.value = prev;
   }
 
-  function renderToolSelect() {
-    const sel = $("#conn-tool");
+  function connFormRefs(prefix) {
+    return {
+      profile: $(`#${prefix}-profile`),
+      tool: $(`#${prefix}-tool`),
+      name: $(`#${prefix}-name`),
+      id: $(`#${prefix}-id`),
+      host: $(`#${prefix}-host`),
+      port: $(`#${prefix}-port`),
+      mode: $(`#${prefix}-mode`),
+      env: $(`#${prefix}-env`),
+      extra: $(`#${prefix}-extra-fields`),
+      testBtn: $(`#${prefix}-test-btn`),
+      saveBtn: $(`#${prefix}-save-btn`),
+      status: $(`#${prefix}-test-status`),
+    };
+  }
+
+  function renderToolSelect(sel = $("#conn-tool"), extraWrap = $("#conn-extra-fields"), portInput = null) {
     if (!sel) return;
     const prev = sel.value;
     const tools = state.tools || [];
     sel.innerHTML = tools.map((t) => `<option value="${esc(t.name)}">${esc(t.label || t.name)}</option>`).join("");
     if (tools.some((t) => t.name === prev)) sel.value = prev;
-    renderExtraFields();
+    if (!prev && portInput && sel.value) {
+      portInput.value = sel.value === "aerospike" ? "3000" : "6379";
+    }
+    renderExtraFields(extraWrap, sel.value);
   }
 
-  function renderExtraFields(values = {}) {
-    const wrap = $("#conn-extra-fields");
-    const toolName = $("#conn-tool")?.value;
+  function renderExtraFields(wrap = $("#conn-extra-fields"), toolName = $("#conn-tool")?.value, values = {}) {
     const tool = (state.tools || []).find((t) => t.name === toolName);
     if (!wrap) return;
     const fields = tool?.fields || [];
@@ -247,9 +256,9 @@
     }).join("");
   }
 
-  function collectExtraFields() {
+  function collectExtraFields(wrap = $("#conn-extra-fields")) {
     const out = {};
-    document.querySelectorAll("#conn-extra-fields [data-field-key]").forEach((input) => {
+    wrap?.querySelectorAll("[data-field-key]").forEach((input) => {
       const key = input.dataset.fieldKey;
       const val = input.value.trim();
       if (key && val !== "") out[key] = val;
@@ -258,19 +267,42 @@
   }
 
   function resetConnectionForm() {
+    const refs = connFormRefs("conn");
+    if (!refs.id) return;
+    refs.id.value = "";
+    refs.name.value = "";
+    refs.host.value = "";
+    refs.mode.value = "single";
+    refs.env.value = "prod";
+    refs.port.value = refs.tool?.value === "aerospike" ? "3000" : "6379";
+    refs.status.hidden = true;
+    renderExtraFields(refs.extra, refs.tool?.value);
+  }
+
+  function closeConnEditModal() {
     editingConnID = "";
-    $("#conn-form-title").textContent = "Add Aerospike / Redis connection";
-    $("#conn-reset-btn").hidden = true;
-    $("#conn-id").disabled = false;
-    $("#conn-id").value = "";
-    $("#conn-name").value = "";
-    $("#conn-host").value = "";
-    $("#conn-mode").value = "single";
-    $("#conn-env").value = "prod";
-    const tool = $("#conn-tool")?.value;
-    $("#conn-port").value = tool === "aerospike" ? "3000" : "6379";
-    $("#conn-test-status").hidden = true;
-    renderExtraFields();
+    const modal = $("#conn-edit-modal");
+    if (modal) modal.hidden = true;
+  }
+
+  function openConnEditModal(target) {
+    const modal = $("#conn-edit-modal");
+    const refs = connFormRefs("conn-edit");
+    if (!modal || !refs.profile) return;
+    editingConnID = target.id;
+    $("#conn-edit-title").textContent = `Edit ${target.name}`;
+    refs.profile.value = target.profile;
+    refs.tool.value = target.tool;
+    refs.id.value = target.id;
+    refs.name.value = target.name;
+    refs.host.value = target.host;
+    refs.port.value = target.port;
+    refs.mode.value = target.mode;
+    refs.env.value = target.environment;
+    renderExtraFields(refs.extra, target.tool, target.fields || {});
+    refs.status.hidden = true;
+    modal.hidden = false;
+    refs.name.focus();
   }
 
   function renderProfiles() {
@@ -341,13 +373,14 @@
     }
     list.innerHTML = admins.map((a) => {
       const isSelf = a.id === state.currentAdmin?.id;
+      const pendingBadge = a.mustResetPassword ? ` <span class="admin-pill admin-pill-prod">Pending password reset</span>` : "";
       return `<div class="admin-list-item">
         <div class="admin-list-meta">
-          <strong>${esc(a.username)}${isSelf ? " (you)" : ""}</strong>
+          <strong>${esc(a.username)}${isSelf ? " (you)" : ""}${pendingBadge}</strong>
           <small>${esc(a.id)}${a.createdAt ? " · added " + esc(a.createdAt.slice(0, 10)) : ""}</small>
         </div>
         <div class="admin-row-actions">
-          <button type="button" class="admin-ghost-btn" data-reset-pw="${esc(a.id)}" data-username="${esc(a.username)}">Password</button>
+          <button type="button" class="admin-ghost-btn" data-reset-pw="${esc(a.id)}" data-username="${esc(a.username)}">${isSelf ? "Password" : "Temp password"}</button>
           ${isSelf ? "" : `<button type="button" class="admin-btn admin-btn-danger" data-del-admin="${esc(a.id)}" data-username="${esc(a.username)}">Remove</button>`}
         </div>
       </div>`;
@@ -359,7 +392,7 @@
     const pyPath = py.path || "/_orby/python";
     const runnerLink = $("#admin-runner-link");
     const ideLink = $("#admin-ide-link");
-    if (runnerLink) { runnerLink.href = pyPath + "/run"; runnerLink.hidden = !py.enabled; }
+    if (runnerLink) { runnerLink.href = "/runner"; runnerLink.hidden = false; }
     if (ideLink) { ideLink.href = pyPath; ideLink.hidden = !py.enabled; }
   }
 
@@ -372,20 +405,28 @@
       list.innerHTML = `<p class="admin-empty">No saved Runner scripts yet.</p>`;
       return;
     }
-    list.innerHTML = scripts.map((s) => `<div class="admin-list-item">
+    list.innerHTML = scripts.map((s) => {
+      const who = [
+        s.savedBy ? `saved by ${esc(s.savedBy)}` : "",
+        s.updatedBy ? `updated by ${esc(s.updatedBy)}` : "",
+      ].filter(Boolean).join(" · ") || "Anonymous";
+      return `<div class="admin-list-item">
       <div class="admin-list-meta">
         <strong>${esc(s.name)}.py</strong>
-        <small>${s.size} bytes · updated ${s.updated ? new Date(s.updated).toLocaleDateString() : "—"}</small>
+        <small>${s.size} bytes · ${s.updated ? new Date(s.updated).toLocaleDateString() : "—"} · ${who}</small>
       </div>
       <div class="admin-row-actions">
         <button type="button" class="admin-btn admin-btn-danger" data-del-script="${esc(s.id)}">Delete</button>
       </div>
-    </div>`).join("");
+    </div>`;
+    }).join("");
   }
 
   function renderAll() {
-    renderProfileSelect();
-    renderToolSelect();
+    renderProfileSelect($("#conn-profile"));
+    renderProfileSelect($("#conn-edit-profile"));
+    renderToolSelect($("#conn-tool"), $("#conn-extra-fields"), $("#conn-port"));
+    renderToolSelect($("#conn-edit-tool"), $("#conn-edit-extra-fields"));
     renderProfiles();
     renderConnectionsTable();
     renderAdmins();
@@ -397,14 +438,15 @@
     renderAll();
   }
 
-  $("#conn-tool")?.addEventListener("change", () => {
-    if (!editingConnID) {
-      $("#conn-port").value = $("#conn-tool").value === "aerospike" ? "3000" : "6379";
-    }
-    renderExtraFields();
-  });
-
-  $("#conn-reset-btn")?.addEventListener("click", resetConnectionForm);
+  function bindToolChange(prefix) {
+    const refs = connFormRefs(prefix);
+    refs.tool?.addEventListener("change", () => {
+      refs.port.value = refs.tool.value === "aerospike" ? "3000" : "6379";
+      renderExtraFields(refs.extra, refs.tool.value);
+    });
+  }
+  bindToolChange("conn");
+  bindToolChange("conn-edit");
 
   $("#profile-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -460,9 +502,10 @@
     }
   });
 
-  $("#conn-test-btn")?.addEventListener("click", async () => {
-    const statusEl = $("#conn-test-status");
-    const btn = $("#conn-test-btn");
+  async function runConnectionTest(prefix) {
+    const refs = connFormRefs(prefix);
+    const statusEl = refs.status;
+    const btn = refs.testBtn;
     btn.disabled = true;
     statusEl.hidden = false;
     statusEl.removeAttribute("data-ok");
@@ -471,11 +514,11 @@
       const data = await apiJSON("/admin/api/connections/test", {
         method: "POST",
         body: JSON.stringify({
-          tool: $("#conn-tool").value,
-          host: $("#conn-host").value.trim(),
-          port: $("#conn-port").value.trim(),
-          mode: $("#conn-mode").value,
-          fields: collectExtraFields(),
+          tool: refs.tool.value,
+          host: refs.host.value.trim(),
+          port: refs.port.value.trim(),
+          mode: refs.mode.value,
+          fields: collectExtraFields(refs.extra),
         }),
       });
       statusEl.dataset.ok = "true";
@@ -486,60 +529,79 @@
     } finally {
       btn.disabled = false;
     }
-  });
+  }
 
-  $("#connection-form")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const profileId = $("#conn-profile").value;
+  async function saveConnection(prefix, { id, create, onSaved }) {
+    const refs = connFormRefs(prefix);
+    const profileId = refs.profile.value;
     if (!profileId) {
       showToast("Create or select a profile first.", "error");
       return;
     }
-    await withBusy($("#conn-save-btn"), async () => {
+    await withBusy(refs.saveBtn, async () => {
       try {
         await apiJSON("/admin/api/connections", {
           method: "POST",
           body: JSON.stringify({
             profileId,
-            id: editingConnID || $("#conn-id").value.trim(),
-            name: $("#conn-name").value.trim(),
-            tool: $("#conn-tool").value,
-            host: $("#conn-host").value.trim(),
-            port: $("#conn-port").value.trim(),
-            mode: $("#conn-mode").value,
-            environment: $("#conn-env").value,
-            fields: collectExtraFields(),
-            create: !editingConnID,
+            id,
+            name: refs.name.value.trim(),
+            tool: refs.tool.value,
+            host: refs.host.value.trim(),
+            port: refs.port.value.trim(),
+            mode: refs.mode.value,
+            environment: refs.env.value,
+            fields: collectExtraFields(refs.extra),
+            create,
           }),
         });
-        resetConnectionForm();
+        onSaved();
         await refreshState();
         showToast("Connection saved and live in production.");
       } catch (err) {
         showToast(err.message, "error");
       }
     });
+  }
+
+  $("#conn-test-btn")?.addEventListener("click", () => runConnectionTest("conn"));
+  $("#conn-edit-test-btn")?.addEventListener("click", () => runConnectionTest("conn-edit"));
+
+  $("#connection-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    await saveConnection("conn", {
+      id: $("#conn-id").value.trim(),
+      create: true,
+      onSaved: resetConnectionForm,
+    });
+  });
+
+  $("#conn-edit-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!editingConnID) return;
+    await saveConnection("conn-edit", {
+      id: editingConnID,
+      create: false,
+      onSaved: closeConnEditModal,
+    });
+  });
+
+  $("#conn-edit-close")?.addEventListener("click", closeConnEditModal);
+  $("#conn-edit-cancel")?.addEventListener("click", closeConnEditModal);
+  $("#conn-edit-modal")?.addEventListener("click", (e) => {
+    if (e.target === $("#conn-edit-modal")) closeConnEditModal();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && $("#conn-edit-modal") && !$("#conn-edit-modal").hidden) {
+      closeConnEditModal();
+    }
   });
 
   $("#connections-table-wrap")?.addEventListener("click", async (e) => {
     const editBtn = e.target.closest("[data-edit-conn]");
     if (editBtn) {
       const target = allConnections().find((c) => c.id === editBtn.dataset.editConn);
-      if (!target) return;
-      editingConnID = target.id;
-      $("#conn-form-title").textContent = `Edit ${target.name}`;
-      $("#conn-reset-btn").hidden = false;
-      $("#conn-profile").value = target.profile;
-      $("#conn-tool").value = target.tool;
-      $("#conn-id").value = target.id;
-      $("#conn-id").disabled = true;
-      $("#conn-name").value = target.name;
-      $("#conn-host").value = target.host;
-      $("#conn-port").value = target.port;
-      $("#conn-mode").value = target.mode;
-      $("#conn-env").value = target.environment;
-      renderExtraFields(target.fields || {});
-      $("#conn-test-status").hidden = true;
+      if (target) openConnEditModal(target);
       return;
     }
     const delBtn = e.target.closest("[data-del-conn]");
@@ -555,7 +617,7 @@
     if (!confirmed) return;
     try {
       await apiJSON(`/admin/api/connections/${encodeURIComponent(id)}`, { method: "DELETE" });
-      if (editingConnID === id) resetConnectionForm();
+      if (editingConnID === id) closeConnEditModal();
       await refreshState();
       showToast(`Deleted connection "${id}".`);
     } catch (err) {
@@ -578,7 +640,7 @@
         $("#new-admin-username").value = "";
         $("#new-admin-password").value = "";
         await refreshState();
-        showToast("Admin user added.");
+        showToast("Admin added with temporary password. They must reset it on first sign-in.");
       } catch (err) {
         showToast(err.message, "error");
       }
@@ -588,16 +650,19 @@
   $("#admins-list")?.addEventListener("click", async (e) => {
     const pwBtn = e.target.closest("[data-reset-pw]");
     if (pwBtn) {
+      const isSelf = pwBtn.dataset.resetPw === state.currentAdmin?.id;
       const nextPw = await showPrompt({
         eyebrow: "Access control",
-        title: `Update password`,
-        message: `Set a new password for "${pwBtn.dataset.username}". Existing sessions on other browsers will be signed out.`,
-        promptLabel: "New password (6+ characters)",
+        title: isSelf ? "Update your password" : "Set temporary password",
+        message: isSelf
+          ? `Set a new password for "${pwBtn.dataset.username}". Existing sessions on other browsers will be signed out.`
+          : `Set a temporary password for "${pwBtn.dataset.username}". Existing sessions will be signed out and they will be prompted to set a permanent password on next sign-in.`,
+        promptLabel: isSelf ? "New password (6+ characters)" : "Temporary password (6+ characters)",
         inputType: "password",
-        placeholder: "Enter new password",
+        placeholder: isSelf ? "Enter new password" : "Enter temporary password",
         minLength: 6,
         maxLength: 128,
-        confirmLabel: "Update password",
+        confirmLabel: isSelf ? "Update password" : "Set temp password",
       });
       if (!nextPw) return;
       try {
@@ -605,7 +670,8 @@
           method: "POST",
           body: JSON.stringify({ id: pwBtn.dataset.resetPw, password: nextPw }),
         });
-        showToast(`Password updated for "${pwBtn.dataset.username}".`);
+        await refreshState();
+        showToast(isSelf ? `Password updated for "${pwBtn.dataset.username}".` : `Temporary password set for "${pwBtn.dataset.username}".`);
       } catch (err) {
         showToast(err.message, "error");
       }

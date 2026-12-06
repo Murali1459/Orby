@@ -1,6 +1,24 @@
 /* Orby Observatory — Script Runner styles (layered on /static/experimental/tokens.css) */
 
-.runner-body { margin: 0; overflow: hidden; }
+.runner-body { margin: 0; overflow: hidden; color-scheme: dark; }
+.runner-body,
+.runner-body * {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, .14) transparent;
+}
+.runner-body ::-webkit-scrollbar { width: 8px; height: 8px; }
+.runner-body ::-webkit-scrollbar-track { background: transparent; }
+.runner-body ::-webkit-scrollbar-corner { background: transparent; }
+.runner-body ::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: var(--pill);
+  background: rgba(255, 255, 255, .10);
+  background-clip: padding-box;
+}
+.runner-body ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, .17);
+  background-clip: padding-box;
+}
 .runner-shell {
   position: relative;
   z-index: 1;
@@ -11,16 +29,6 @@
 
 .runner-topbar { padding: 0 12px; }
 .runner-back-arrow { transform: rotate(180deg); }
-.brand-sub {
-  margin-left: 7px;
-  padding: 2px 6px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-xs);
-  color: var(--text-3);
-  font: 500 var(--fs-2xs)/1 var(--mono);
-  letter-spacing: .06em;
-  text-transform: uppercase;
-}
 .runner-pill {
   padding: 3px 8px;
   border: 1px solid var(--accent-edge);
@@ -194,7 +202,6 @@
   border-bottom: 1px solid var(--line);
   background: rgba(0, 0, 0, .18);
 }
-[data-theme="dawn"] .runner-source-wrap { background: rgba(20, 24, 50, .03); }
 .runner-preview {
   margin: 0;
   padding: 10px 12px;
@@ -209,6 +216,70 @@
   min-height: 0;
   overflow-y: auto;
   padding: 14px;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+.runner-readme {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--raised);
+}
+.runner-readme-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.runner-readme-body {
+  max-height: 180px;
+  overflow-y: auto;
+  color: var(--text-2);
+  font: 400 var(--fs-xs)/1.55 var(--sans);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.runner-hover-tip {
+  position: fixed;
+  z-index: 60;
+  max-width: 320px;
+  display: grid;
+  gap: 4px;
+  padding: 9px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--panel);
+  box-shadow: var(--shadow-pop);
+  pointer-events: none;
+}
+.runner-hover-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.runner-hover-tip strong {
+  color: var(--text);
+  font: 600 var(--fs-xs)/1.3 var(--mono);
+}
+.runner-hover-author,
+.runner-author {
+  color: var(--text-3);
+  font: 500 var(--fs-2xs)/1 var(--mono);
+  letter-spacing: .02em;
+  text-transform: none;
+}
+.runner-hover-tip p {
+  margin: 0;
+  color: var(--text-2);
+  font: 400 var(--fs-xs)/1.45 var(--sans);
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-wrap;
 }
 .runner-args { display: grid; gap: 12px; align-content: start; }
 .runner-empty,
@@ -435,7 +506,7 @@
   .runner-workspace { grid-template-columns: 1fr; grid-template-rows: auto; }
   .runner-rail { grid-row: auto; max-height: 220px; border-right: 0; border-bottom: 1px solid var(--line); }
   .runner-output-pane { grid-column: auto; min-height: 300px; }
-  .runner-pill, .brand-sub { display: none; }
+  .runner-pill { display: none; }
   .runner-form-cols { display: none; }
   .runner-form-row { grid-template-columns: 1fr; gap: 5px; }
   .runner-arg-key { padding-top: 0; }

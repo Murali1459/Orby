@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"html/template"
+	"io"
 	"maps"
 	"mime"
 	"net/http"
@@ -44,9 +45,166 @@ func (server *server) scriptsDir() (string, error) {
 }
 
 type savedScript struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Updated int64  `json:"updated"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Updated     int64  `json:"updated"`
+	Description string `json:"description,omitempty"`
+	SavedBy     string `json:"savedBy,omitempty"`
+	UpdatedBy   string `json:"updatedBy,omitempty"`
+	Author      string `json:"author"`
+}
+
+type scriptIntrospection struct {
+	Args        []pythonArgSpec `json:"args"`
+	Description string          `json:"description,omitempty"`
+}
+
+func readScriptHeaderDescription(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	buf, err := io.ReadAll(io.LimitReader(f, 8192))
+	if err != nil || len(buf) == 0 {
+		return ""
+	}
+	return extractScriptDescription(string(buf))
+}
+
+func extractScriptDescription(source string) string {
+	src := strings.TrimPrefix(source, "\ufeff")
+	if readme, ok := extractNamedLiteral(src, "README"); ok {
+		return readme
+	}
+	if desc, ok := extractNamedLiteral(src, "DESCRIPTION"); ok {
+		return desc
+	}
+	return extractLeadingDocstring(src)
+}
+
+func extractLeadingDocstring(src string) string {
+	rest := src
+	for {
+		rest = strings.TrimLeft(rest, " \t\r\n")
+		if !strings.HasPrefix(rest, "#") {
+			break
+		}
+		if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
+			rest = rest[nl+1:]
+		} else {
+			return ""
+		}
+	}
+	if len(rest) >= 2 && (rest[0] == 'r' || rest[0] == 'R' || rest[0] == 'u' || rest[0] == 'U') && (rest[1] == '"' || rest[1] == '\'') {
+		rest = rest[1:]
+	}
+	val, _, ok := consumePythonStringLiteral(rest)
+	if !ok {
+		return ""
+	}
+	return cleanPythonDoc(val)
+}
+
+func extractNamedLiteral(src, name string) (string, bool) {
+	pos := 0
+	for pos < len(src) {
+		lineEnd := strings.IndexByte(src[pos:], '\n')
+		var line string
+		if lineEnd >= 0 {
+			line = src[pos : pos+lineEnd]
+		} else {
+			line = src[pos:]
+		}
+		if strings.HasPrefix(line, name) {
+			after := strings.TrimLeft(line[len(name):], " \t")
+			if strings.HasPrefix(after, "=") {
+				valStart := strings.TrimLeft(after[1:], " \t")
+				offsetInLine := len(line) - len(valStart)
+				tail := src[pos+offsetInLine:]
+				if len(tail) >= 2 && (tail[0] == 'r' || tail[0] == 'R' || tail[0] == 'u' || tail[0] == 'U') && (tail[1] == '"' || tail[1] == '\'') {
+					tail = tail[1:]
+				}
+				if val, _, ok := consumePythonStringLiteral(tail); ok {
+					return cleanPythonDoc(val), true
+				}
+			}
+		}
+		if lineEnd < 0 {
+			break
+		}
+		pos += lineEnd + 1
+	}
+	return "", false
+}
+
+func consumePythonStringLiteral(s string) (string, string, bool) {
+	if s == "" {
+		return "", s, false
+	}
+	for _, delim := range []string{`"""`, `'''`} {
+		if strings.HasPrefix(s, delim) {
+			body := s[3:]
+			for i := 0; i < len(body); i++ {
+				if body[i] == '\\' && i+1 < len(body) {
+					i++
+					continue
+				}
+				if strings.HasPrefix(body[i:], delim) {
+					return body[:i], body[i+3:], true
+				}
+			}
+			return "", s, false
+		}
+	}
+	quote := s[0]
+	if quote != '"' && quote != '\'' {
+		return "", s, false
+	}
+	body := s[1:]
+	for i := 0; i < len(body); i++ {
+		if body[i] == '\\' && i+1 < len(body) {
+			i++
+			continue
+		}
+		if body[i] == '\n' {
+			return "", s, false
+		}
+		if body[i] == quote {
+			return body[:i], body[i+1:], true
+		}
+	}
+	return "", s, false
+}
+
+func cleanPythonDoc(raw string) string {
+	raw = strings.ReplaceAll(raw, "\r\n", "\n")
+	lines := strings.Split(raw, "\n")
+	if len(lines) == 0 {
+		return ""
+	}
+	minIndent := -1
+	for i := 1; i < len(lines); i++ {
+		trimmed := strings.TrimLeft(lines[i], " \t")
+		if trimmed == "" {
+			continue
+		}
+		indent := len(lines[i]) - len(trimmed)
+		if minIndent < 0 || indent < minIndent {
+			minIndent = indent
+		}
+	}
+	lines[0] = strings.TrimSpace(lines[0])
+	if minIndent > 0 {
+		for i := 1; i < len(lines); i++ {
+			if len(lines[i]) >= minIndent {
+				lines[i] = lines[i][minIndent:]
+			} else {
+				lines[i] = ""
+			}
+		}
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
 type pythonArgSpec struct {
@@ -82,7 +240,15 @@ func (server *server) pythonScripts(writer http.ResponseWriter, request *http.Re
 				}
 				scripts := make([]savedScript, 0, len(items))
 				for _, item := range items {
-					scripts = append(scripts, savedScript{ID: item.ID, Name: item.Name, Updated: item.Updated})
+					scripts = append(scripts, savedScript{
+						ID:          item.ID,
+						Name:        item.Name,
+						Updated:     item.Updated,
+						Description: item.Description,
+						SavedBy:     item.SavedBy,
+						UpdatedBy:   item.UpdatedBy,
+						Author:      scriptAuthor(item.SavedBy, item.UpdatedBy),
+					})
 				}
 				writeJSON(writer, http.StatusOK, map[string]any{"scripts": scripts})
 				return
@@ -106,7 +272,13 @@ func (server *server) pythonScripts(writer http.ResponseWriter, request *http.Re
 				if err == nil {
 					updated = info.ModTime().UnixMilli()
 				}
-				scripts = append(scripts, savedScript{ID: id, Name: id, Updated: updated})
+				scripts = append(scripts, savedScript{
+					ID:          id,
+					Name:        id,
+					Updated:     updated,
+					Description: readScriptHeaderDescription(filepath.Join(dir, entry.Name())),
+					Author:      "Anonymous",
+				})
 			}
 			sort.Slice(scripts, func(i, j int) bool { return scripts[i].Name < scripts[j].Name })
 			writeJSON(writer, http.StatusOK, map[string]any{"scripts": scripts})
@@ -126,7 +298,7 @@ func (server *server) pythonScripts(writer http.ResponseWriter, request *http.Re
 				return
 			}
 			if server.store != nil {
-				savedID, saveErr := server.store.SaveScript(input.Name, input.Source)
+				savedID, saveErr := server.store.SaveScriptBy(input.Name, input.Source, server.pythonSessionUsername(request))
 				if saveErr != nil {
 					writeJSON(writer, http.StatusInternalServerError, pythonRunResponse{Error: "unable to save script"})
 					return
@@ -157,8 +329,25 @@ func (server *server) pythonScripts(writer http.ResponseWriter, request *http.Re
 			writeJSON(writer, http.StatusNotFound, pythonRunResponse{Error: "script not found"})
 			return
 		}
-		args, _ := server.introspectArgs(request.Context(), string(source))
-		writeJSON(writer, http.StatusOK, map[string]any{"id": id, "name": id, "source": string(source), "args": args})
+		info, _ := server.introspectScript(request.Context(), string(source))
+		desc := info.Description
+		if desc == "" {
+			desc = extractScriptDescription(string(source))
+		}
+		var audit scriptAuditMeta
+		if server.store != nil {
+			audit = server.store.ScriptAudit(id)
+		}
+		writeJSON(writer, http.StatusOK, map[string]any{
+			"id":          id,
+			"name":        id,
+			"source":      string(source),
+			"args":        info.Args,
+			"description": desc,
+			"savedBy":     audit.SavedBy,
+			"updatedBy":   audit.UpdatedBy,
+			"author":      scriptAuthor(audit.SavedBy, audit.UpdatedBy),
+		})
 	case http.MethodDelete:
 		if server.store != nil {
 			if err := server.store.DeleteScript(id); err != nil {
@@ -259,13 +448,25 @@ if not out:
             item = {"name": key, "type": typ, "default": default, "help": ""}
             seen[key] = item
             out.append(item)
-print(json.dumps(out))
+doc = ast.get_docstring(tree) or ""
+explicit_desc = ""
+explicit_readme = ""
+for node in tree.body:
+    if isinstance(node, ast.Assign):
+        for target in node.targets:
+            if isinstance(target, ast.Name) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+                if target.id == "DESCRIPTION" and not explicit_desc:
+                    explicit_desc = node.value.value.strip()
+                elif target.id == "README" and not explicit_readme:
+                    explicit_readme = node.value.value.strip()
+description = explicit_readme or explicit_desc or doc.strip()
+print(json.dumps({"args": out, "description": description}))
 `
 
-func (server *server) introspectArgs(parent context.Context, source string) ([]pythonArgSpec, error) {
+func (server *server) introspectScript(parent context.Context, source string) (scriptIntrospection, error) {
 	python, err := exec.LookPath("python3")
 	if err != nil {
-		return []pythonArgSpec{}, err
+		return scriptIntrospection{Args: []pythonArgSpec{}}, err
 	}
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
@@ -273,13 +474,21 @@ func (server *server) introspectArgs(parent context.Context, source string) ([]p
 	command.Stdin = strings.NewReader(source)
 	output, err := command.Output()
 	if err != nil {
-		return []pythonArgSpec{}, err
+		return scriptIntrospection{Args: []pythonArgSpec{}}, err
 	}
-	var args []pythonArgSpec
-	if err := json.Unmarshal(output, &args); err != nil || args == nil {
-		return []pythonArgSpec{}, err
+	var res scriptIntrospection
+	if err := json.Unmarshal(output, &res); err != nil {
+		return scriptIntrospection{Args: []pythonArgSpec{}}, err
 	}
-	return args, nil
+	if res.Args == nil {
+		res.Args = []pythonArgSpec{}
+	}
+	return res, nil
+}
+
+func (server *server) introspectArgs(parent context.Context, source string) ([]pythonArgSpec, error) {
+	res, err := server.introspectScript(parent, source)
+	return res.Args, err
 }
 
 func (server *server) pythonArgs(writer http.ResponseWriter, request *http.Request) {
@@ -366,10 +575,36 @@ func asString(v any) string {
 	}
 }
 
+func (server *server) runnerHandler(writer http.ResponseWriter, request *http.Request) {
+	setPythonSecurityHeaders(writer)
+	rel := strings.TrimPrefix(request.URL.Path, "/runner")
+	switch {
+	case rel == "" || rel == "/":
+		switch request.Method {
+		case http.MethodGet:
+			server.pythonRunnerPage(writer, request)
+		case http.MethodPost:
+			server.runSavedScriptRequest(writer, request)
+		default:
+			writer.Header().Set("Allow", "GET, POST")
+			http.Error(writer, "method not allowed", http.StatusMethodNotAllowed)
+		}
+	case rel == "/scripts" || strings.HasPrefix(rel, "/scripts/"):
+		if request.Method != http.MethodGet {
+			writer.Header().Set("Allow", "GET")
+			http.Error(writer, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		server.pythonScripts(writer, request, rel)
+	default:
+		http.NotFound(writer, request)
+	}
+}
+
 func (server *server) pythonRunnerPage(writer http.ResponseWriter, request *http.Request) {
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := pythonRunnerTemplate.Execute(writer, map[string]any{
-		"BasePath": server.currentPythonIDE().Path,
+		"BasePath": "/runner",
 	}); err != nil {
 		http.Error(writer, "unable to render runner", http.StatusInternalServerError)
 	}
@@ -384,8 +619,8 @@ var pythonRunnerTemplate = template.Must(template.New("python-runner").Parse(`<!
   <title>Orby Script Runner</title>
   <link rel="icon" href="/static/icons/orby.svg" type="image/svg+xml">
   <script src="/static/experimental/init.js"></script>
-  <link rel="stylesheet" href="/static/experimental/tokens.css?v=2">
-  <link rel="stylesheet" href="/static/python_runner.css?v=3">
+  <link rel="stylesheet" href="/static/experimental/tokens.css?v=3">
+  <link rel="stylesheet" href="/static/python_runner.css?v=7">
 </head>
 <body class="runner-body">
   <svg class="sprite" aria-hidden="true" focusable="false">
@@ -395,8 +630,6 @@ var pythonRunnerTemplate = template.Must(template.New("python-runner").Parse(`<!
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.7M20 4v7h-7"/></symbol>
-    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
-    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.8 6.8 0 0 0 9.7 9.7Z"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
     <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 9-4 3 4 3M16 9l4 3-4 3M13 6l-2 12"/></symbol>
@@ -410,10 +643,7 @@ var pythonRunnerTemplate = template.Must(template.New("python-runner").Parse(`<!
           <span class="brand-orb" aria-hidden="true">
             <img src="/static/icons/orby.svg" alt="">
           </span>
-          <span class="brand-type">
-            <span class="brand-word">Orby</span>
-            <span class="brand-sub">Script Runner</span>
-          </span>
+          <span class="brand-type"><strong>Orby</strong><small>script runner</small></span>
         </a>
         <span class="runner-pill" id="active-script-pill" hidden></span>
       </div>
@@ -423,10 +653,6 @@ var pythonRunnerTemplate = template.Must(template.New("python-runner").Parse(`<!
           <span id="run-state-text">Ready</span>
           <span class="runner-elapsed" id="run-elapsed" hidden>0.0s</span>
         </span>
-        <button type="button" class="icon-btn" id="theme-toggle" aria-label="Switch theme" title="Switch theme">
-          <svg class="i theme-moon"><use href="#i-moon"/></svg>
-          <svg class="i theme-sun"><use href="#i-sun"/></svg>
-        </button>
         <a class="ghost-btn" href="/experimental/" title="Return to query workbench">
           <svg class="i runner-back-arrow"><use href="#i-arrow"/></svg>
           <span>Workbench</span>
@@ -460,7 +686,7 @@ var pythonRunnerTemplate = template.Must(template.New("python-runner").Parse(`<!
       <section class="runner-config-pane" aria-label="Script parameters">
         <div class="runner-pane-head">
           <div class="runner-pane-title">
-            <span class="eyebrow">Parameters</span>
+            <span class="eyebrow">Parameters <span class="runner-author" id="selected-script-author" hidden></span></span>
             <h2 id="selected-script-name">Select a script</h2>
           </div>
           <div class="runner-head-actions">
@@ -477,6 +703,12 @@ var pythonRunnerTemplate = template.Must(template.New("python-runner").Parse(`<!
         </div>
 
         <form id="args-form" class="runner-form" novalidate>
+          <div id="script-readme" class="runner-readme" hidden>
+            <div class="runner-readme-head">
+              <span class="eyebrow">README</span>
+            </div>
+            <div id="script-readme-body" class="runner-readme-body"></div>
+          </div>
           <div id="args-fields" class="runner-args">
             <div class="runner-empty">Pick a saved script on the left to load its arguments.</div>
           </div>
@@ -517,7 +749,15 @@ var pythonRunnerTemplate = template.Must(template.New("python-runner").Parse(`<!
     </main>
   </div>
 
-  <script src="/static/python_runner.js?v=3"></script>
+  <div id="script-hover-tip" class="runner-hover-tip" role="tooltip" hidden>
+    <div class="runner-hover-head">
+      <strong id="hover-tip-title"></strong>
+      <span id="hover-tip-author" class="runner-hover-author"></span>
+    </div>
+    <p id="hover-tip-body"></p>
+  </div>
+
+  <script src="/static/python_runner.js?v=6"></script>
 </body>
 </html>`))
 

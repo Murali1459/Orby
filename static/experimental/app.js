@@ -58,16 +58,14 @@ import { loadCollapsedProfiles, setProfileCollapsed } from "/static/profile_stat
   }
 
   function currentRunnerPath() {
-    const base = pythonIDE.enabled && typeof pythonIDE.path === "string" && /^\/(?!\/)/.test(pythonIDE.path) ? pythonIDE.path.replace(/\/+$/, "") : "";
-    return base ? `${base}/run` : "";
+    return "/runner";
   }
 
   function renderRunnerLink() {
     const link = $("#runner-link");
     if (!link) return;
-    const path = currentRunnerPath();
-    link.hidden = !path;
-    if (path) link.href = path;
+    link.href = currentRunnerPath();
+    link.hidden = false;
   }
 
   function loadBrowserSessionID() {
@@ -120,33 +118,9 @@ import { loadCollapsedProfiles, setProfileCollapsed } from "/static/profile_stat
     conns = conns.map((conn) => conn === manual ? conn : { ...conn, preset: Boolean(conn.preset || String(conn.id).startsWith("preset:")) });
   }
 
-  function loadHistory() {
+  function clearStoredHistory() {
     try {
-      const parsed = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
-      if (!Array.isArray(parsed)) return [];
-      return parsed
-        .filter((item) => item && typeof item.cmd === "string" && typeof item.tool === "string")
-        .slice(0, 100);
-    } catch {
-      return [];
-    }
-  }
-
-  function persistHistory() {
-    try {
-      const serializable = history.slice(0, 100).map((item) => ({
-        id: item.id,
-        tool: item.tool,
-        cmd: item.cmd,
-        format: item.format,
-        createdAt: item.createdAt,
-        rows: item.rows,
-        ok: item.ok,
-        connectionId: item.connectionId,
-        metadata: Boolean(item.metadata),
-        filters: Array.isArray(item.filters) ? item.filters : [],
-      }));
-      localStorage.setItem(HISTORY_KEY, JSON.stringify(serializable));
+      localStorage.removeItem(HISTORY_KEY);
     } catch {
       return;
     }
@@ -1753,7 +1727,6 @@ import { loadCollapsedProfiles, setProfileCollapsed } from "/static/profile_stat
       state: request ? { ...request } : null,
     });
     if (history.length > 100) history.pop();
-    persistHistory();
     updateTelemetry();
     if ($("#panel-history").hidden === false) renderHistory();
     $("#history-count").textContent = String(history.length);
@@ -2923,7 +2896,6 @@ import { loadCollapsedProfiles, setProfileCollapsed } from "/static/profile_stat
   $("#history-clear")?.addEventListener("click", () => {
     if (!history.length) return;
     history = [];
-    persistHistory();
     renderHistory();
     updateTelemetry();
     toast("info", "History cleared", "Command history was cleared.");
@@ -3221,7 +3193,8 @@ import { loadCollapsedProfiles, setProfileCollapsed } from "/static/profile_stat
   applyInspectorWidth(initialLayout.inspectorWidth);
   syncPanelAria();
 
-  history = loadHistory();
+  clearStoredHistory();
+  history = [];
   updateTelemetry();
   updateConnectionUI();
   renderFilters();

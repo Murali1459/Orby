@@ -412,53 +412,76 @@ func TestPythonRunnerPageAndSavedScriptArgs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := "ARGS = {\n  'name': {'default': 'world', 'type': 'str', 'help': 'target'},\n  'env': {'choices': ['prod', 'stage'], 'default': 'stage'},\n  'dry': False,\n  'token': {'type': 'str', 'required': True},\n}\nprint(args)\n"
+	script := "\"\"\"\nInspect target keys.\n\nSupports prod and stage.\n\"\"\"\nARGS = {\n  'name': {'default': 'world', 'type': 'str', 'help': 'target'},\n  'env': {'choices': ['prod', 'stage'], 'default': 'stage'},\n  'dry': False,\n  'token': {'type': 'str', 'required': True},\n}\nprint(args)\n"
 	if err := os.WriteFile(filepath.Join(dir, "demo.py"), []byte(script), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	unauthPageResp := httptest.NewRecorder()
-	server.ServeHTTP(unauthPageResp, httptest.NewRequest(http.MethodGet, "/hidden-python/run", nil))
-	if unauthPageResp.Code != http.StatusOK || !strings.Contains(unauthPageResp.Body.String(), "<h1>Sign in</h1>") {
-		t.Fatalf("unauthenticated runner page = %d %s", unauthPageResp.Code, unauthPageResp.Body.String())
+	// Runner lives at /runner (public, no login), while {editor_path}/run is removed and {editor_path} IDE stays protected.
+	unauthIDE := httptest.NewRecorder()
+	server.ServeHTTP(unauthIDE, httptest.NewRequest(http.MethodGet, "/hidden-python", nil))
+	if unauthIDE.Code != http.StatusOK || !strings.Contains(unauthIDE.Body.String(), "<h1>Sign in</h1>") {
+		t.Fatalf("unauthenticated IDE page = %d %s", unauthIDE.Code, unauthIDE.Body.String())
 	}
 
-	pageReq := httptest.NewRequest(http.MethodGet, "/hidden-python/run", nil)
-	pageReq.SetBasicAuth("operator", "secret")
+	removedRunner := httptest.NewRequest(http.MethodGet, "/hidden-python/run", nil)
+	removedRunner.SetBasicAuth("operator", "secret")
+	removedResp := httptest.NewRecorder()
+	server.ServeHTTP(removedResp, removedRunner)
+	if removedResp.Code != http.StatusNotFound {
+		t.Fatalf("expected {editor_path}/run to be removed (404), got = %d", removedResp.Code)
+	}
+
 	pageResp := httptest.NewRecorder()
-	server.ServeHTTP(pageResp, pageReq)
+	server.ServeHTTP(pageResp, httptest.NewRequest(http.MethodGet, "/runner", nil))
 	if pageResp.Code != http.StatusOK {
 		t.Fatalf("runner page = %d %s", pageResp.Code, pageResp.Body.String())
 	}
-	for _, expected := range []string{`name="orby-base" content="/hidden-python"`, `id="args-form"`, `id="script-list"`, `id="output"`, `/static/python_runner.js`} {
+	for _, expected := range []string{`name="orby-base" content="/runner"`, `id="args-form"`, `id="script-readme"`, `id="script-hover-tip"`, `id="script-list"`, `id="output"`, `/static/python_runner.js`} {
 		if !strings.Contains(pageResp.Body.String(), expected) {
 			t.Fatalf("runner page missing %q", expected)
 		}
 	}
 
-	listReq := httptest.NewRequest(http.MethodGet, "/hidden-python/scripts", nil)
-	listReq.SetBasicAuth("operator", "secret")
 	listResp := httptest.NewRecorder()
-	server.ServeHTTP(listResp, listReq)
-	if listResp.Code != http.StatusOK || !strings.Contains(listResp.Body.String(), `"demo"`) {
+	server.ServeHTTP(listResp, httptest.NewRequest(http.MethodGet, "/runner/scripts", nil))
+	if listResp.Code != http.StatusOK || !strings.Contains(listResp.Body.String(), `"demo"`) || !strings.Contains(listResp.Body.String(), `"Inspect target keys.`) {
 		t.Fatalf("scripts list = %d %s", listResp.Code, listResp.Body.String())
 	}
 
-	getReq := httptest.NewRequest(http.MethodGet, "/hidden-python/scripts/demo", nil)
-	getReq.SetBasicAuth("operator", "secret")
 	getResp := httptest.NewRecorder()
-	server.ServeHTTP(getResp, getReq)
+	server.ServeHTTP(getResp, httptest.NewRequest(http.MethodGet, "/runner/scripts/demo", nil))
 	if getResp.Code != http.StatusOK {
 		t.Fatalf("get script = %d %s", getResp.Code, getResp.Body.String())
 	}
+	runnerPostScripts := httptest.NewRequest(http.MethodPost, "/runner/scripts", strings.NewReader(`{"name":"hack","source":"print(1)"}`))
+	runnerPostScripts.Header.Set("Content-Type", "application/json")
+	runnerPostScriptsResp := httptest.NewRecorder()
+	server.ServeHTTP(runnerPostScriptsResp, runnerPostScripts)
+	if runnerPostScriptsResp.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("runner write scripts = %d", runnerPostScriptsResp.Code)
+	}
+	unauthWrite := httptest.NewRequest(http.MethodPost, "/hidden-python/scripts", strings.NewReader(`{"name":"hack","source":"print(1)"}`))
+	unauthWrite.Header.Set("Content-Type", "application/json")
+	unauthWriteResp := httptest.NewRecorder()
+	server.ServeHTTP(unauthWriteResp, unauthWrite)
+	if unauthWriteResp.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated save script = %d", unauthWriteResp.Code)
+	}
+	unauthDeleteResp := httptest.NewRecorder()
+	server.ServeHTTP(unauthDeleteResp, httptest.NewRequest(http.MethodDelete, "/hidden-python/scripts/demo", nil))
+	if unauthDeleteResp.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated delete script = %d", unauthDeleteResp.Code)
+	}
 	var payload struct {
-		ID   string          `json:"id"`
-		Args []pythonArgSpec `json:"args"`
+		ID          string          `json:"id"`
+		Description string          `json:"description"`
+		Args        []pythonArgSpec `json:"args"`
 	}
 	if err := json.Unmarshal(getResp.Body.Bytes(), &payload); err != nil {
 		t.Fatal(err)
 	}
-	if payload.ID != "demo" || len(payload.Args) != 4 {
+	if payload.ID != "demo" || len(payload.Args) != 4 || payload.Description != "Inspect target keys.\n\nSupports prod and stage." {
 		t.Fatalf("payload = %#v", payload)
 	}
 	if payload.Args[1].Name != "env" || payload.Args[1].Type != "select" || len(payload.Args[1].Choices) != 2 {
@@ -471,7 +494,7 @@ func TestPythonRunnerPageAndSavedScriptArgs(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "implicit.py"), []byte("target = args['target']\nretries = args.get('retries', 3)\nprint(target, retries)\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	implicitReq := httptest.NewRequest(http.MethodGet, "/hidden-python/scripts/implicit", nil)
+	implicitReq := httptest.NewRequest(http.MethodGet, "/runner/scripts/implicit", nil)
 	implicitReq.SetBasicAuth("operator", "secret")
 	implicitResp := httptest.NewRecorder()
 	server.ServeHTTP(implicitResp, implicitReq)
@@ -505,7 +528,7 @@ func TestPythonRunnerExecutesSavedScriptViaSSEWithArgs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/hidden-python/run", strings.NewReader(`{"scriptId":"greeter","args":{"name":"orby","times":2}}`))
+	req := httptest.NewRequest(http.MethodPost, "/runner", strings.NewReader(`{"scriptId":"greeter","args":{"name":"orby","times":2}}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
 	req.SetBasicAuth("operator", "secret")
@@ -560,44 +583,48 @@ func TestPythonRunnerValidationRejectsInvalidRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	unauthPost := httptest.NewRequest(http.MethodPost, "/hidden-python/run", strings.NewReader(`{"scriptId":"req","args":{"api_key":"x"}}`))
+	// Unauthenticated POST /runner executes a saved script, while unauthenticated inline execution on /hidden-python stays 401.
+	unauthPost := httptest.NewRequest(http.MethodPost, "/runner", strings.NewReader(`{"scriptId":"req","args":{"api_key":"x"}}`))
 	unauthPost.Header.Set("Content-Type", "application/json")
-	unauthResp := httptest.NewRecorder()
+	unauthResp := &pythonDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
 	server.ServeHTTP(unauthResp, unauthPost)
-	if unauthResp.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated run POST = %d", unauthResp.Code)
+	if unauthResp.Code != http.StatusOK {
+		t.Fatalf("unauthenticated saved runner POST = %d %s", unauthResp.Code, unauthResp.Body.String())
+	}
+	unauthInline := httptest.NewRequest(http.MethodPost, "/hidden-python", strings.NewReader(`{"script":"print(1)"}`))
+	unauthInline.Header.Set("Content-Type", "application/json")
+	unauthInlineResp := httptest.NewRecorder()
+	server.ServeHTTP(unauthInlineResp, unauthInline)
+	if unauthInlineResp.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated inline IDE POST = %d", unauthInlineResp.Code)
 	}
 
-	badID := httptest.NewRequest(http.MethodPost, "/hidden-python/run", strings.NewReader(`{"scriptId":"../etc/passwd"}`))
+	badID := httptest.NewRequest(http.MethodPost, "/runner", strings.NewReader(`{"scriptId":"../etc/passwd"}`))
 	badID.Header.Set("Content-Type", "application/json")
-	badID.SetBasicAuth("operator", "secret")
 	badIDResp := httptest.NewRecorder()
 	server.ServeHTTP(badIDResp, badID)
 	if badIDResp.Code != http.StatusBadRequest {
 		t.Fatalf("bad scriptId = %d", badIDResp.Code)
 	}
 
-	rawScript := httptest.NewRequest(http.MethodPost, "/hidden-python/run", strings.NewReader(`{"script":"print(1)"}`))
+	rawScript := httptest.NewRequest(http.MethodPost, "/runner", strings.NewReader(`{"script":"print(1)"}`))
 	rawScript.Header.Set("Content-Type", "application/json")
-	rawScript.SetBasicAuth("operator", "secret")
 	rawResp := httptest.NewRecorder()
 	server.ServeHTTP(rawResp, rawScript)
 	if rawResp.Code != http.StatusBadRequest {
 		t.Fatalf("arbitrary script field = %d", rawResp.Code)
 	}
 
-	missingScript := httptest.NewRequest(http.MethodPost, "/hidden-python/run", strings.NewReader(`{"scriptId":"nope"}`))
+	missingScript := httptest.NewRequest(http.MethodPost, "/runner", strings.NewReader(`{"scriptId":"nope"}`))
 	missingScript.Header.Set("Content-Type", "application/json")
-	missingScript.SetBasicAuth("operator", "secret")
 	missingResp := httptest.NewRecorder()
 	server.ServeHTTP(missingResp, missingScript)
 	if missingResp.Code != http.StatusNotFound {
 		t.Fatalf("missing script = %d", missingResp.Code)
 	}
 
-	missingArg := httptest.NewRequest(http.MethodPost, "/hidden-python/run", strings.NewReader(`{"scriptId":"req","args":{}}`))
+	missingArg := httptest.NewRequest(http.MethodPost, "/runner", strings.NewReader(`{"scriptId":"req","args":{}}`))
 	missingArg.Header.Set("Content-Type", "application/json")
-	missingArg.SetBasicAuth("operator", "secret")
 	missingArgResp := httptest.NewRecorder()
 	server.ServeHTTP(missingArgResp, missingArg)
 	if missingArgResp.Code != http.StatusBadRequest || !strings.Contains(missingArgResp.Body.String(), "api_key") {

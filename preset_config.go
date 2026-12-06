@@ -37,25 +37,33 @@ func (config presetConfig) publicPythonIDE() pythonIDEPublic {
 }
 
 type adminUser struct {
-	ID           string `json:"id"`
-	Username     string `json:"username"`
-	PasswordHash string `json:"passwordHash"`
-	CreatedAt    string `json:"createdAt,omitempty"`
-	UpdatedAt    string `json:"updatedAt,omitempty"`
+	ID                string `json:"id"`
+	Username          string `json:"username"`
+	PasswordHash      string `json:"passwordHash"`
+	MustResetPassword bool   `json:"mustResetPassword,omitempty"`
+	CreatedAt         string `json:"createdAt,omitempty"`
+	UpdatedAt         string `json:"updatedAt,omitempty"`
 }
 
 type adminUserView struct {
-	ID        string `json:"id"`
-	Username  string `json:"username"`
-	CreatedAt string `json:"createdAt,omitempty"`
-	UpdatedAt string `json:"updatedAt,omitempty"`
+	ID                string `json:"id"`
+	Username          string `json:"username"`
+	MustResetPassword bool   `json:"mustResetPassword,omitempty"`
+	CreatedAt         string `json:"createdAt,omitempty"`
+	UpdatedAt         string `json:"updatedAt,omitempty"`
+}
+
+type scriptAuditMeta struct {
+	SavedBy   string `json:"savedBy,omitempty"`
+	UpdatedBy string `json:"updatedBy,omitempty"`
 }
 
 type presetConfigFile struct {
-	Version   int             `json:"version,omitempty"`
-	Admins    []adminUser     `json:"admins,omitempty"`
-	Profiles  []presetProfile `json:"profiles"`
-	PythonIDE pythonIDEConfig `json:"pythonIde"`
+	Version   int                        `json:"version,omitempty"`
+	Admins    []adminUser                `json:"admins,omitempty"`
+	Profiles  []presetProfile            `json:"profiles"`
+	PythonIDE pythonIDEConfig            `json:"pythonIde"`
+	Scripts   map[string]scriptAuditMeta `json:"scripts,omitempty"`
 }
 
 type presetProfile struct {
@@ -135,6 +143,19 @@ func validateStateFile(fileConfig *presetConfigFile, knownTools map[string]bool)
 	}
 	fileConfig.Profiles = config.Profiles
 	fileConfig.PythonIDE = config.PythonIDE
+	for id, meta := range fileConfig.Scripts {
+		cleanID := strings.TrimSpace(id)
+		if !scriptIDPattern.MatchString(cleanID) {
+			return fmt.Errorf("invalid script audit id %q", id)
+		}
+		meta.SavedBy = strings.TrimSpace(meta.SavedBy)
+		meta.UpdatedBy = strings.TrimSpace(meta.UpdatedBy)
+		if meta.SavedBy == "" && meta.UpdatedBy == "" {
+			delete(fileConfig.Scripts, id)
+		} else {
+			fileConfig.Scripts[cleanID] = meta
+		}
+	}
 	return nil
 }
 

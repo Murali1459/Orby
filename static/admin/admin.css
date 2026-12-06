@@ -58,6 +58,7 @@ body.admin-body {
 }
 
 .admin-brand-mark img {
+  display: block;
   width: 20px;
   height: 20px;
 }
@@ -604,10 +605,6 @@ select:focus {
   backdrop-filter: blur(8px);
 }
 
-[data-theme="dawn"] .admin-modal-backdrop {
-  background: rgba(21, 23, 38, .38);
-}
-
 .admin-modal {
   width: min(440px, 100%);
   padding: 22px;
@@ -617,6 +614,12 @@ select:focus {
   box-shadow: var(--shadow-pop);
   display: grid;
   gap: 14px;
+}
+
+.admin-modal-wide {
+  width: min(640px, 100%);
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
 }
 
 .admin-modal-head {

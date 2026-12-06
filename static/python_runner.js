@@ -8,19 +8,25 @@
   const setHidden = (el, hidden) => { if (el) el.hidden = hidden; };
 
   const baseMeta = document.querySelector("meta[name=orby-base]")?.content?.trim();
-  const BASE = (baseMeta || location.pathname.replace(/\/run\/?$/, "")).replace(/\/+$/, "");
-  const THEME_KEY = "orby_mock_theme";
+  const BASE = (baseMeta || "/runner").replace(/\/+$/, "");
 
   const scriptList = $("#script-list");
   const scriptFilter = $("#script-filter");
   const scriptCount = $("#script-count");
   const refreshBtn = $("#refresh-scripts");
   const selectedNameEl = $("#selected-script-name");
+  const selectedAuthorEl = $("#selected-script-author");
   const activePill = $("#active-script-pill");
   const resetArgsBtn = $("#reset-args");
   const toggleSourceBtn = $("#toggle-source");
   const sourceWrap = $("#script-source-wrap");
   const preview = $("#script-preview");
+  const readmeWrap = $("#script-readme");
+  const readmeBody = $("#script-readme-body");
+  const hoverTip = $("#script-hover-tip");
+  const hoverTipTitle = $("#hover-tip-title");
+  const hoverTipAuthor = $("#hover-tip-author");
+  const hoverTipBody = $("#hover-tip-body");
   const argsForm = $("#args-form");
   const argsFields = $("#args-fields") || argsForm;
   const runBtn = $("#run");
@@ -42,12 +48,6 @@
   let runController = null;
   let elapsedTimer = 0;
   let runStartedAt = 0;
-
-  $("#theme-toggle")?.addEventListener("click", () => {
-    const next = document.documentElement.dataset.theme === "dawn" ? "void" : "dawn";
-    document.documentElement.dataset.theme = next;
-    try { localStorage.setItem(THEME_KEY, next); } catch { /* ignore */ }
-  });
 
   function setRunState(state, label) {
     if (runState) runState.dataset.state = state;
@@ -88,6 +88,37 @@
     return Number.isNaN(d.getTime()) ? "saved" : d.toLocaleDateString();
   }
 
+  function hideHoverTip() {
+    setHidden(hoverTip, true);
+  }
+
+  const displayAuthor = (s) => (s?.author || s?.updatedBy || s?.savedBy || "Anonymous").trim() || "Anonymous";
+
+  function showHoverTip(anchor, script) {
+    if (!hoverTip || !script?.description) {
+      hideHoverTip();
+      return;
+    }
+    setText(hoverTipTitle, script.name);
+    setText(hoverTipAuthor, `by ${displayAuthor(script)}`);
+    setText(hoverTipBody, script.description);
+    setHidden(hoverTip, false);
+    const rect = anchor.getBoundingClientRect();
+    const tipRect = hoverTip.getBoundingClientRect();
+    const gap = 8;
+    let left = rect.right + gap;
+    if (left + tipRect.width > window.innerWidth - 12) {
+      left = Math.max(12, Math.min(rect.left, window.innerWidth - tipRect.width - 12));
+    }
+    let top = rect.top;
+    if (left < rect.right) {
+      top = rect.bottom + gap;
+    }
+    top = Math.max(52, Math.min(top, window.innerHeight - tipRect.height - 12));
+    hoverTip.style.left = `${Math.round(left)}px`;
+    hoverTip.style.top = `${Math.round(top)}px`;
+  }
+
   function renderScripts() {
     if (!scriptList) return;
     const query = (scriptFilter?.value || "").trim().toLowerCase();
@@ -101,7 +132,7 @@
       <button type="button" class="script-item${s.id === currentId ? " is-active" : ""}" data-script-id="${esc(s.id)}">
         <span class="script-copy">
           <strong class="script-name">${esc(s.name)}</strong>
-          <small class="script-meta">${esc(formatDate(s.updated))}</small>
+          <small class="script-meta">${esc(formatDate(s.updated))} · ${esc(displayAuthor(s))}</small>
         </span>
       </button>`).join("");
   }
@@ -138,10 +169,14 @@
     currentArgs = [];
     customArgs = [];
     setText(selectedNameEl, "No scripts saved");
+    setText(selectedAuthorEl, "");
+    setHidden(selectedAuthorEl, true);
     setHidden(activePill, true);
     setHidden(resetArgsBtn, true);
     setHidden(toggleSourceBtn, true);
     setHidden(sourceWrap, true);
+    setHidden(readmeWrap, true);
+    setText(readmeBody, "");
     setText(preview, "");
     if (runBtn) runBtn.disabled = true;
     if (argsFields) argsFields.innerHTML = `<div class="runner-empty">Save a Python script in the Python IDE to run it here.</div>`;
@@ -155,39 +190,45 @@
     }
     currentId = id;
     renderScripts();
-    const url = new URL(location.href);
-    url.searchParams.set("script", id);
-    history.replaceState(null, "", url);
 
     setText(selectedNameEl, id);
     setText(activePill, `${id}.py`);
     setHidden(activePill, false);
     if (runBtn) runBtn.disabled = false;
 
+    const cached = scripts.find((s) => s.id === id);
+    const cachedAuthor = displayAuthor(cached);
+    setText(selectedAuthorEl, `· by ${cachedAuthor}`);
+    setHidden(selectedAuthorEl, false);
+    setText(readmeBody, cached?.description || "");
+    setHidden(readmeWrap, !cached?.description);
+
     const response = await fetch(`${BASE}/scripts/${encodeURIComponent(id)}`);
     if (reloadIfUnauthorized(response)) return;
     if (!response.ok) {
+      setHidden(readmeWrap, true);
       if (argsFields) argsFields.innerHTML = `<div class="runner-empty">Unable to load script "${esc(id)}".</div>`;
       if (runBtn) runBtn.disabled = true;
       return;
     }
     const data = await response.json();
     currentScript = data.source || "";
+    const description = (data.description || "").trim();
+    const author = displayAuthor(data);
+    if (cached) {
+      cached.description = description;
+      cached.author = author;
+      cached.savedBy = data.savedBy || cached.savedBy;
+      cached.updatedBy = data.updatedBy || cached.updatedBy;
+    }
+    setText(selectedAuthorEl, `· by ${author}`);
+    setHidden(selectedAuthorEl, false);
+    setText(readmeBody, description);
+    setHidden(readmeWrap, !description);
     setText(preview, currentScript);
     setHidden(toggleSourceBtn, false);
 
-    if (Array.isArray(data.args)) {
-      currentArgs = data.args;
-    } else {
-      const argsResponse = await fetch(`${BASE}/args`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ script: currentScript }),
-      });
-      if (reloadIfUnauthorized(argsResponse)) return;
-      const argsData = await argsResponse.json().catch(() => ({}));
-      currentArgs = Array.isArray(argsData.args) ? argsData.args : [];
-    }
+    currentArgs = Array.isArray(data.args) ? data.args : [];
     customArgs = [];
     renderArgs();
   }
@@ -487,7 +528,7 @@
     updateOutputMeta();
 
     try {
-      const response = await fetch(`${BASE}/run`, {
+      const response = await fetch(BASE, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
         body: JSON.stringify({ scriptId: currentId, args: values }),
@@ -519,12 +560,28 @@
     }
   }
 
-  scriptFilter?.addEventListener("input", renderScripts);
+  scriptFilter?.addEventListener("input", () => { hideHoverTip(); renderScripts(); });
   refreshBtn?.addEventListener("click", () => loadScripts(currentId));
   scriptList?.addEventListener("click", (event) => {
+    hideHoverTip();
     const item = event.target.closest("[data-script-id]");
     if (item) loadScript(item.dataset.scriptId);
   });
+  scriptList?.addEventListener("mouseover", (event) => {
+    const item = event.target.closest("[data-script-id]");
+    if (!item) { hideHoverTip(); return; }
+    const s = scripts.find((entry) => entry.id === item.dataset.scriptId);
+    showHoverTip(item, s);
+  });
+  scriptList?.addEventListener("focusin", (event) => {
+    const item = event.target.closest("[data-script-id]");
+    if (!item) return;
+    const s = scripts.find((entry) => entry.id === item.dataset.scriptId);
+    showHoverTip(item, s);
+  });
+  scriptList?.addEventListener("mouseleave", hideHoverTip);
+  scriptList?.addEventListener("focusout", hideHoverTip);
+  scriptList?.addEventListener("scroll", hideHoverTip);
 
   resetArgsBtn?.addEventListener("click", () => {
     customArgs = [];
@@ -576,7 +633,6 @@
     }
   });
 
-  const initialScript = new URLSearchParams(location.search).get("script") || "";
-  loadScripts(initialScript);
+  loadScripts();
   updateOutputMeta();
 })();

@@ -115,18 +115,18 @@ func TestAdminSetupLoginMultiAdminAndUnifiedPythonAccess(t *testing.T) {
 	if err := json.Unmarshal(addResp.Body.Bytes(), &addPayload); err != nil {
 		t.Fatal(err)
 	}
-	if len(addPayload.Admins) != 2 {
-		t.Fatalf("admins count = %d", len(addPayload.Admins))
+	if len(addPayload.Admins) != 2 || !addPayload.Admin.MustResetPassword {
+		t.Fatalf("admins count=%d mustReset=%v", len(addPayload.Admins), addPayload.Admin.MustResetPassword)
 	}
 
-	// Second admin can sign in immediately in runtime.
+	// Second admin can sign in with temp password, and is redirected to /admin/reset-password.
 	loginForm := url.Values{"username": {"bob"}, "password": {"bobpassword"}}
 	loginReq := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(loginForm.Encode()))
 	loginReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	loginResp := httptest.NewRecorder()
 	srv.ServeHTTP(loginResp, loginReq)
-	if loginResp.Code != http.StatusSeeOther {
-		t.Fatalf("bob login = %d %s", loginResp.Code, loginResp.Body.String())
+	if loginResp.Code != http.StatusSeeOther || loginResp.Header().Get("Location") != "/admin/reset-password" {
+		t.Fatalf("bob login = %d loc=%q %s", loginResp.Code, loginResp.Header().Get("Location"), loginResp.Body.String())
 	}
 	var bobCookie *http.Cookie
 	for _, c := range loginResp.Result().Cookies() {
@@ -138,7 +138,7 @@ func TestAdminSetupLoginMultiAdminAndUnifiedPythonAccess(t *testing.T) {
 		t.Fatal("missing session cookie for bob")
 	}
 
-	// Enable Python IDE live in runtime and verify unified admin cookie unlocks /_orby/python and /_orby/python/run.
+	// Enable Python IDE live in runtime.
 	pyReq := httptest.NewRequest(http.MethodPost, "/admin/api/python-ide", strings.NewReader(`{"enabled":true,"path":"/_orby/python"}`))
 	pyReq.Header.Set("Content-Type", "application/json")
 	pyReq.AddCookie(cookie1)
@@ -148,6 +148,65 @@ func TestAdminSetupLoginMultiAdminAndUnifiedPythonAccess(t *testing.T) {
 		t.Fatalf("enable python ide = %d %s", pyResp.Code, pyResp.Body.String())
 	}
 
+	// Before resetting his temp password, bob cannot access /admin, /admin/api/state, or /_orby/python.
+	pendingDash := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	pendingDash.AddCookie(bobCookie)
+	pendingDashResp := httptest.NewRecorder()
+	srv.ServeHTTP(pendingDashResp, pendingDash)
+	if pendingDashResp.Code != http.StatusSeeOther || pendingDashResp.Header().Get("Location") != "/admin/reset-password" {
+		t.Fatalf("pending reset /admin = %d loc=%q", pendingDashResp.Code, pendingDashResp.Header().Get("Location"))
+	}
+	pendingAPI := httptest.NewRequest(http.MethodGet, "/admin/api/state", nil)
+	pendingAPI.AddCookie(bobCookie)
+	pendingAPIResp := httptest.NewRecorder()
+	srv.ServeHTTP(pendingAPIResp, pendingAPI)
+	if pendingAPIResp.Code != http.StatusForbidden {
+		t.Fatalf("pending reset /admin/api/state = %d", pendingAPIResp.Code)
+	}
+	pendingIDE := httptest.NewRequest(http.MethodGet, "/_orby/python", nil)
+	pendingIDE.AddCookie(bobCookie)
+	pendingIDEResp := httptest.NewRecorder()
+	srv.ServeHTTP(pendingIDEResp, pendingIDE)
+	if pendingIDEResp.Code != http.StatusSeeOther || !strings.HasPrefix(pendingIDEResp.Header().Get("Location"), "/admin/reset-password") {
+		t.Fatalf("pending reset /_orby/python = %d loc=%q", pendingIDEResp.Code, pendingIDEResp.Header().Get("Location"))
+	}
+
+	// Resetting to the exact same temp password must be rejected.
+	sameResetForm := url.Values{"password": {"bobpassword"}, "confirmPassword": {"bobpassword"}}
+	sameResetReq := httptest.NewRequest(http.MethodPost, "/admin/reset-password", strings.NewReader(sameResetForm.Encode()))
+	sameResetReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	sameResetReq.AddCookie(bobCookie)
+	sameResetResp := httptest.NewRecorder()
+	srv.ServeHTTP(sameResetResp, sameResetReq)
+	if sameResetResp.Code != http.StatusBadRequest {
+		t.Fatalf("reset with same temp password = %d", sameResetResp.Code)
+	}
+
+	// Complete forced password reset -> rotates bobCookie and clears MustResetPassword.
+	resetForm := url.Values{"password": {"bob-perm-pass"}, "confirmPassword": {"bob-perm-pass"}}
+	resetReq := httptest.NewRequest(http.MethodPost, "/admin/reset-password", strings.NewReader(resetForm.Encode()))
+	resetReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resetReq.AddCookie(bobCookie)
+	resetResp := httptest.NewRecorder()
+	srv.ServeHTTP(resetResp, resetReq)
+	if resetResp.Code != http.StatusSeeOther || resetResp.Header().Get("Location") != "/admin" {
+		t.Fatalf("reset password = %d loc=%q %s", resetResp.Code, resetResp.Header().Get("Location"), resetResp.Body.String())
+	}
+	var rotatedBobCookie *http.Cookie
+	for _, c := range resetResp.Result().Cookies() {
+		if c.Name == adminSessionCookie && c.Value != "" {
+			rotatedBobCookie = c
+		}
+	}
+	if rotatedBobCookie == nil {
+		t.Fatal("missing rotated session cookie after password reset")
+	}
+	bobCookie = rotatedBobCookie
+	if srv.store.AdminMustResetPassword(addPayload.Admin.ID) {
+		t.Fatal("bob mustResetPassword remained true after reset")
+	}
+
+	// Now unified admin cookie unlocks /_orby/python and bob signs in with permanent password.
 	ideReq := httptest.NewRequest(http.MethodGet, "/_orby/python", nil)
 	ideReq.AddCookie(bobCookie)
 	ideResp := httptest.NewRecorder()
@@ -157,7 +216,7 @@ func TestAdminSetupLoginMultiAdminAndUnifiedPythonAccess(t *testing.T) {
 	}
 
 	// Also obtain an orby_python_session cookie via /_orby/python/login for bob.
-	pyLoginForm := url.Values{"username": {"bob"}, "password": {"bobpassword"}}
+	pyLoginForm := url.Values{"username": {"bob"}, "password": {"bob-perm-pass"}}
 	pyLoginReq := httptest.NewRequest(http.MethodPost, "/_orby/python/login", strings.NewReader(pyLoginForm.Encode()))
 	pyLoginReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	pyLoginResp := httptest.NewRecorder()
@@ -189,7 +248,8 @@ func TestAdminSetupLoginMultiAdminAndUnifiedPythonAccess(t *testing.T) {
 		t.Fatalf("deleted admin retained session = %d", revokedResp.Code)
 	}
 
-	revokedPyCheck := httptest.NewRequest(http.MethodGet, "/_orby/python/scripts", nil)
+	revokedPyCheck := httptest.NewRequest(http.MethodPost, "/_orby/python/scripts", strings.NewReader(`{"name":"test","source":"print(1)"}`))
+	revokedPyCheck.Header.Set("Content-Type", "application/json")
 	revokedPyCheck.AddCookie(bobPyCookie)
 	revokedPyResp := httptest.NewRecorder()
 	srv.ServeHTTP(revokedPyResp, revokedPyCheck)
@@ -741,5 +801,128 @@ func TestConcurrentMultiWriterStateStoreAndScripts(t *testing.T) {
 	}
 	if len(scripts) < workers {
 		t.Fatalf("scripts count = %d, want >= %d", len(scripts), workers)
+	}
+}
+
+func TestScriptSavedByAndUpdatedByTracking(t *testing.T) {
+	srv := newTestAdminServer(t, t.TempDir())
+	aliceCookie := doAdminSetupAndCookie(t, srv, "alice", "alice-pass")
+
+	// Enable Python IDE so bob can update scripts via /_orby/python/scripts.
+	pyReq := httptest.NewRequest(http.MethodPost, "/admin/api/python-ide", strings.NewReader(`{"enabled":true,"path":"/_orby/python"}`))
+	pyReq.Header.Set("Content-Type", "application/json")
+	pyReq.AddCookie(aliceCookie)
+	pyResp := httptest.NewRecorder()
+	srv.ServeHTTP(pyResp, pyReq)
+	if pyResp.Code != http.StatusOK {
+		t.Fatalf("enable python ide = %d %s", pyResp.Code, pyResp.Body.String())
+	}
+
+	// Pre-existing/legacy script without audit metadata shows Anonymous in Runner.
+	dir, err := srv.store.ScriptsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "legacy.py"), []byte("print('legacy')\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	getLegacy := httptest.NewRecorder()
+	srv.ServeHTTP(getLegacy, httptest.NewRequest(http.MethodGet, "/runner/scripts/legacy", nil))
+	if getLegacy.Code != http.StatusOK || !strings.Contains(getLegacy.Body.String(), `"author":"Anonymous"`) {
+		t.Fatalf("legacy runner get = %d %s", getLegacy.Code, getLegacy.Body.String())
+	}
+
+	// Alice uploads new script "alpha" -> savedBy=alice, updatedBy="", runner author=alice.
+	upReq := httptest.NewRequest(http.MethodPost, "/admin/api/scripts", strings.NewReader(`{"name":"alpha","source":"print(1)\n"}`))
+	upReq.Header.Set("Content-Type", "application/json")
+	upReq.AddCookie(aliceCookie)
+	upResp := httptest.NewRecorder()
+	srv.ServeHTTP(upResp, upReq)
+	if upResp.Code != http.StatusOK {
+		t.Fatalf("upload alpha = %d %s", upResp.Code, upResp.Body.String())
+	}
+	getAlpha := httptest.NewRecorder()
+	srv.ServeHTTP(getAlpha, httptest.NewRequest(http.MethodGet, "/runner/scripts/alpha", nil))
+	var alphaDetail map[string]any
+	if err := json.Unmarshal(getAlpha.Body.Bytes(), &alphaDetail); err != nil {
+		t.Fatal(err)
+	}
+	if alphaDetail["savedBy"] != "alice" || alphaDetail["updatedBy"] != "" || alphaDetail["author"] != "alice" {
+		t.Fatalf("alpha after create = %#v", alphaDetail)
+	}
+
+	// Create "bob" and activate his account, then bob updates "alpha" via Python IDE /_orby/python/scripts.
+	addBobReq := httptest.NewRequest(http.MethodPost, "/admin/api/admins", strings.NewReader(`{"username":"bob","password":"bob-temp-1"}`))
+	addBobReq.Header.Set("Content-Type", "application/json")
+	addBobReq.AddCookie(aliceCookie)
+	addBobResp := httptest.NewRecorder()
+	srv.ServeHTTP(addBobResp, addBobReq)
+	var addBob struct{ Admin adminUserView `json:"admin"` }
+	_ = json.Unmarshal(addBobResp.Body.Bytes(), &addBob)
+	if err := srv.store.UpdateAdminPassword(addBob.Admin.ID, "bob-perm-2", false); err != nil {
+		t.Fatal(err)
+	}
+	bobLoginForm := url.Values{"username": {"bob"}, "password": {"bob-perm-2"}}
+	bobLoginReq := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(bobLoginForm.Encode()))
+	bobLoginReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	bobLoginResp := httptest.NewRecorder()
+	srv.ServeHTTP(bobLoginResp, bobLoginReq)
+	var bobCookie *http.Cookie
+	for _, c := range bobLoginResp.Result().Cookies() {
+		if c.Name == adminSessionCookie {
+			bobCookie = c
+		}
+	}
+
+	pySaveReq := httptest.NewRequest(http.MethodPost, "/_orby/python/scripts", strings.NewReader(`{"name":"alpha","source":"print(2)\n"}`))
+	pySaveReq.Header.Set("Content-Type", "application/json")
+	pySaveReq.AddCookie(bobCookie)
+	pySaveResp := httptest.NewRecorder()
+	srv.ServeHTTP(pySaveResp, pySaveReq)
+	if pySaveResp.Code != http.StatusOK {
+		t.Fatalf("bob update alpha via IDE = %d %s", pySaveResp.Code, pySaveResp.Body.String())
+	}
+
+	// Runner /runner/scripts and /runner/scripts/alpha must show updatedBy ("bob") as author, while keeping savedBy ("alice").
+	listResp := httptest.NewRecorder()
+	srv.ServeHTTP(listResp, httptest.NewRequest(http.MethodGet, "/runner/scripts", nil))
+	var listPayload struct {
+		Scripts []savedScript `json:"scripts"`
+	}
+	if err := json.Unmarshal(listResp.Body.Bytes(), &listPayload); err != nil {
+		t.Fatal(err)
+	}
+	foundAlpha, foundLegacy := false, false
+	for _, s := range listPayload.Scripts {
+		if s.ID == "alpha" {
+			foundAlpha = true
+			if s.SavedBy != "alice" || s.UpdatedBy != "bob" || s.Author != "bob" {
+				t.Fatalf("alpha list item = %#v", s)
+			}
+		}
+		if s.ID == "legacy" {
+			foundLegacy = true
+			if s.Author != "Anonymous" {
+				t.Fatalf("legacy list item = %#v", s)
+			}
+		}
+	}
+	if !foundAlpha || !foundLegacy {
+		t.Fatalf("missing scripts in list: alpha=%v legacy=%v", foundAlpha, foundLegacy)
+	}
+
+	// Backup & Restore preserves savedBy / updatedBy.
+	var backupBuf bytes.Buffer
+	if err := srv.store.ExportBackup("", &backupBuf); err != nil {
+		t.Fatal(err)
+	}
+	delReq := httptest.NewRequest(http.MethodDelete, "/admin/api/scripts/alpha", nil)
+	delReq.AddCookie(aliceCookie)
+	srv.ServeHTTP(httptest.NewRecorder(), delReq)
+	if _, _, err := srv.store.RestoreBackup(backupBuf.Bytes(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if audit := srv.store.ScriptAudit("alpha"); audit.SavedBy != "alice" || audit.UpdatedBy != "bob" {
+		t.Fatalf("restored script audit = %#v", audit)
 	}
 }

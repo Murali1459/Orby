@@ -331,15 +331,17 @@ func (server *server) eventsStream(writer http.ResponseWriter, request *http.Req
 }
 
 type adminAuthPageData struct {
-	Title       string
-	Eyebrow     string
-	Heading     string
-	Description string
-	Action      string
-	ButtonText  string
-	Next        string
-	Error       string
-	IsSetup     bool
+	Title         string
+	Eyebrow       string
+	Heading       string
+	Description   string
+	Action        string
+	ButtonText    string
+	PasswordLabel string
+	Next          string
+	Error         string
+	IsSetup       bool
+	IsReset       bool
 }
 
 var adminAuthTemplate = template.Must(template.New("admin-auth").Parse(`<!doctype html>
@@ -350,8 +352,8 @@ var adminAuthTemplate = template.Must(template.New("admin-auth").Parse(`<!doctyp
   <title>{{.Title}} · Orby</title>
   <link rel="icon" href="/static/icons/orby.svg" type="image/svg+xml">
   <script src="/static/experimental/init.js"></script>
-  <link rel="stylesheet" href="/static/experimental/tokens.css?v=2">
-  <link rel="stylesheet" href="/static/admin/admin.css?v=3">
+  <link rel="stylesheet" href="/static/experimental/tokens.css?v=3">
+  <link rel="stylesheet" href="/static/admin/admin.css?v=4">
 </head>
 <body class="admin-auth-body">
   <main class="admin-auth-card">
@@ -367,13 +369,15 @@ var adminAuthTemplate = template.Must(template.New("admin-auth").Parse(`<!doctyp
     {{if .Error}}<p class="admin-auth-error" role="alert">{{.Error}}</p>{{end}}
     <form method="post" action="{{.Action}}" class="admin-auth-form">
       {{if .Next}}<input type="hidden" name="next" value="{{.Next}}">{{end}}
+      {{if not .IsReset}}
       <label>Username
         <input name="username" autocomplete="username" minlength="2" maxlength="64" required autofocus>
       </label>
-      <label>Password
-        <input name="password" type="password" autocomplete="{{if .IsSetup}}new-password{{else}}current-password{{end}}" {{if .IsSetup}}minlength="6" {{end}}maxlength="128" required>
+      {{end}}
+      <label>{{if .PasswordLabel}}{{.PasswordLabel}}{{else}}Password{{end}}
+        <input name="password" type="password" autocomplete="{{if or .IsSetup .IsReset}}new-password{{else}}current-password{{end}}" {{if or .IsSetup .IsReset}}minlength="6" {{end}}{{if .IsReset}}autofocus {{end}}maxlength="128" required>
       </label>
-      {{if .IsSetup}}
+      {{if or .IsSetup .IsReset}}
       <label>Confirm password
         <input name="confirmPassword" type="password" autocomplete="new-password" minlength="6" maxlength="128" required>
       </label>
@@ -381,8 +385,15 @@ var adminAuthTemplate = template.Must(template.New("admin-auth").Parse(`<!doctyp
       <button type="submit" class="admin-btn admin-btn-primary">{{.ButtonText}}</button>
     </form>
     <div class="admin-auth-footer">
+      {{if .IsReset}}
+      <form method="post" action="/admin/logout" class="admin-logout-form">
+        <button type="submit" class="admin-ghost-btn">Sign out</button>
+      </form>
+      <a href="/experimental/">Back to Workbench</a>
+      {{else}}
       <a href="/experimental/">Back to Workbench</a>
       <a href="/">Classic UI</a>
+      {{end}}
     </div>
   </main>
 </body>
@@ -396,8 +407,8 @@ var adminDashboardTemplate = template.Must(template.New("admin-dashboard").Parse
   <title>Admin Panel · Orby</title>
   <link rel="icon" href="/static/icons/orby.svg" type="image/svg+xml">
   <script src="/static/experimental/init.js"></script>
-  <link rel="stylesheet" href="/static/experimental/tokens.css?v=2">
-  <link rel="stylesheet" href="/static/admin/admin.css?v=3">
+  <link rel="stylesheet" href="/static/experimental/tokens.css?v=3">
+  <link rel="stylesheet" href="/static/admin/admin.css?v=4">
 </head>
 <body class="admin-body">
   <header class="admin-topbar">
@@ -413,9 +424,8 @@ var adminDashboardTemplate = template.Must(template.New("admin-dashboard").Parse
     <div class="admin-topbar-right">
       <span class="admin-user-pill" id="current-admin-pill">{{.Username}}</span>
       <a class="admin-ghost-btn" href="/experimental/">Workbench</a>
-      <a class="admin-ghost-btn" id="admin-runner-link" href="{{.RunnerPath}}"{{if not .PythonEnabled}} hidden{{end}}>Runner</a>
+      <a class="admin-ghost-btn" id="admin-runner-link" href="/runner">Runner</a>
       <a class="admin-ghost-btn" id="admin-ide-link" href="{{.PythonPath}}"{{if not .PythonEnabled}} hidden{{end}}>Python IDE</a>
-      <button type="button" class="admin-icon-btn" id="theme-toggle" aria-label="Switch theme" title="Switch theme">◐</button>
       <form method="post" action="/admin/logout" class="admin-logout-form">
         <button type="submit" class="admin-ghost-btn">Logout</button>
       </form>
@@ -468,7 +478,6 @@ var adminDashboardTemplate = template.Must(template.New("admin-dashboard").Parse
               <p class="admin-eyebrow">Preset Databases</p>
               <h2 id="conn-form-title">Add Aerospike / Redis connection</h2>
             </div>
-            <button type="button" class="admin-ghost-btn" id="conn-reset-btn" hidden>New connection</button>
           </div>
           <form id="connection-form" class="admin-form-grid">
             <label>Profile
@@ -536,9 +545,10 @@ var adminDashboardTemplate = template.Must(template.New("admin-dashboard").Parse
             <label>Username
               <input id="new-admin-username" minlength="2" maxlength="64" required autocomplete="off">
             </label>
-            <label>Password (6+ chars)
-              <input id="new-admin-password" type="password" minlength="6" maxlength="128" required autocomplete="new-password">
+            <label>Temporary password (6+ chars)
+              <input id="new-admin-password" type="password" minlength="6" maxlength="128" required autocomplete="new-password" placeholder="User resets on first sign-in">
             </label>
+            <p class="admin-muted">New admins are prompted to set a permanent password on first sign-in.</p>
             <button type="submit" class="admin-btn admin-btn-primary">Create admin</button>
           </form>
 
@@ -676,7 +686,58 @@ var adminDashboardTemplate = template.Must(template.New("admin-dashboard").Parse
     </div>
   </div>
 
-  <script src="/static/admin/admin.js?v=4"></script>
+  <div class="admin-modal-backdrop" id="conn-edit-modal" hidden>
+    <div class="admin-modal admin-modal-wide" role="dialog" aria-modal="true" aria-labelledby="conn-edit-title">
+      <div class="admin-modal-head">
+        <div>
+          <p class="admin-eyebrow">Preset Databases</p>
+          <h3 id="conn-edit-title">Edit connection</h3>
+        </div>
+        <button type="button" class="admin-icon-btn" id="conn-edit-close" aria-label="Close">✕</button>
+      </div>
+      <form id="conn-edit-form" class="admin-form-grid">
+        <label>Profile
+          <select id="conn-edit-profile" required></select>
+        </label>
+        <label>Database engine
+          <select id="conn-edit-tool" required></select>
+        </label>
+        <label>Display name
+          <input id="conn-edit-name" placeholder="e.g. redis-prod-main" required>
+        </label>
+        <label>Preset ID
+          <input id="conn-edit-id" disabled>
+        </label>
+        <label>Host / Seeds
+          <input id="conn-edit-host" placeholder="127.0.0.1 or host1:3000,host2:3000" required>
+        </label>
+        <label>Default port
+          <input id="conn-edit-port" type="number" min="1" max="65535" value="6379" required>
+        </label>
+        <label>Mode
+          <select id="conn-edit-mode">
+            <option value="single">single</option>
+            <option value="cluster">cluster</option>
+          </select>
+        </label>
+        <label>Environment
+          <select id="conn-edit-env">
+            <option value="prod">prod (read-only)</option>
+            <option value="stage">stage (writes allowed)</option>
+          </select>
+        </label>
+        <div id="conn-edit-extra-fields" class="admin-extra-fields"></div>
+        <div class="admin-form-actions">
+          <button type="button" class="admin-btn" id="conn-edit-test-btn">Test connection</button>
+          <button type="button" class="admin-ghost-btn" id="conn-edit-cancel">Cancel</button>
+          <button type="submit" class="admin-btn admin-btn-primary" id="conn-edit-save-btn">Save changes</button>
+        </div>
+        <div id="conn-edit-test-status" class="admin-inline-status" hidden></div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/static/admin/admin.js?v=5"></script>
 </body>
 </html>`))
 
@@ -732,6 +793,13 @@ func sanitizeLocalRedirect(raw, fallback string) string {
 	return trimmed
 }
 
+func adminResetURL(next string) string {
+	if next == "" || next == "/admin" {
+		return "/admin/reset-password"
+	}
+	return "/admin/reset-password?next=" + url.QueryEscape(next)
+}
+
 func (server *server) adminHandler(writer http.ResponseWriter, request *http.Request) {
 	setAdminSecurityHeaders(writer)
 	if server.store == nil {
@@ -746,6 +814,9 @@ func (server *server) adminHandler(writer http.ResponseWriter, request *http.Req
 		return
 	case path == "/admin/login":
 		server.adminLogin(writer, request)
+		return
+	case path == "/admin/reset-password":
+		server.adminResetPassword(writer, request)
 		return
 	case path == "/admin/logout":
 		server.adminLogout(writer, request)
@@ -771,6 +842,11 @@ func (server *server) adminHandler(writer http.ResponseWriter, request *http.Req
 			http.Redirect(writer, request, loginURL, http.StatusSeeOther)
 			return
 		}
+		if server.store.AdminMustResetPassword(sess.AdminID) {
+			next := sanitizeLocalRedirect(request.URL.Query().Get("next"), "")
+			http.Redirect(writer, request, adminResetURL(next), http.StatusSeeOther)
+			return
+		}
 		py := server.currentPythonIDE()
 		pyPath := py.Path
 		if pyPath == "" {
@@ -781,7 +857,7 @@ func (server *server) adminHandler(writer http.ResponseWriter, request *http.Req
 			"Username":      sess.Username,
 			"PythonEnabled": py.Enabled,
 			"PythonPath":    pyPath,
-			"RunnerPath":    pyPath + "/run",
+			"RunnerPath":    "/runner",
 		}); err != nil {
 			http.Error(writer, "unable to render admin dashboard", http.StatusInternalServerError)
 		}
@@ -902,6 +978,73 @@ func (server *server) adminLogin(writer http.ResponseWriter, request *http.Reque
 		}
 		server.setPythonCookie(writer, request, pythonLogoutCookie, "", -1)
 		server.setAdminCookie(writer, request, adminSessionCookie, token, int(adminSessionLifetime/time.Second))
+		target := postedNext
+		if admin.MustResetPassword {
+			target = adminResetURL(postedNext)
+		}
+		http.Redirect(writer, request, target, http.StatusSeeOther)
+	default:
+		writer.Header().Set("Allow", "GET, POST")
+		http.Error(writer, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func (server *server) adminResetPassword(writer http.ResponseWriter, request *http.Request) {
+	if !server.store.HasAdmins() {
+		http.Redirect(writer, request, "/admin/setup", http.StatusSeeOther)
+		return
+	}
+	nextTarget := sanitizeLocalRedirect(request.URL.Query().Get("next"), "/admin")
+	sess, ok := server.authenticatedAdmin(request)
+	if !ok {
+		loginURL := "/admin/login?next=" + url.QueryEscape(adminResetURL(nextTarget))
+		http.Redirect(writer, request, loginURL, http.StatusSeeOther)
+		return
+	}
+	if !server.store.AdminMustResetPassword(sess.AdminID) {
+		http.Redirect(writer, request, nextTarget, http.StatusSeeOther)
+		return
+	}
+	render := func(status int, errMsg string, next string) {
+		server.renderAdminAuthPage(writer, status, adminAuthPageData{
+			Title:         "Reset Temporary Password",
+			Eyebrow:       "Password reset required",
+			Heading:       "Set your password",
+			Description:   fmt.Sprintf("Signed in as %s. Choose a permanent password to replace your temporary password.", sess.Username),
+			Action:        "/admin/reset-password",
+			ButtonText:    "Update password & continue",
+			PasswordLabel: "New password (6+ chars)",
+			Next:          next,
+			Error:         errMsg,
+			IsReset:       true,
+		})
+	}
+	switch request.Method {
+	case http.MethodGet:
+		render(http.StatusOK, "", nextTarget)
+	case http.MethodPost:
+		request.Body = http.MaxBytesReader(writer, request.Body, 8<<10)
+		if err := request.ParseForm(); err != nil {
+			render(http.StatusBadRequest, "Unable to read form values.", nextTarget)
+			return
+		}
+		postedNext := sanitizeLocalRedirect(request.PostForm.Get("next"), "/admin")
+		newPassword := request.PostForm.Get("password")
+		confirm := request.PostForm.Get("confirmPassword")
+		if newPassword != confirm {
+			render(http.StatusBadRequest, "Passwords do not match.", postedNext)
+			return
+		}
+		if err := server.store.UpdateAdminPassword(sess.AdminID, newPassword, false); err != nil {
+			render(http.StatusBadRequest, err.Error(), postedNext)
+			return
+		}
+		server.sessions.revokeAdmin(sess.AdminID, "")
+		if newHash, exists := server.store.AdminPasswordHash(sess.AdminID); exists {
+			if newToken, err := server.sessions.create(adminUserView{ID: sess.AdminID, Username: sess.Username}, newHash, time.Now()); err == nil {
+				server.setAdminCookie(writer, request, adminSessionCookie, newToken, int(adminSessionLifetime/time.Second))
+			}
+		}
 		http.Redirect(writer, request, postedNext, http.StatusSeeOther)
 	default:
 		writer.Header().Set("Allow", "GET, POST")
@@ -955,6 +1098,10 @@ func (server *server) adminAPI(writer http.ResponseWriter, request *http.Request
 		writeJSON(writer, http.StatusUnauthorized, map[string]string{"error": "authentication required"})
 		return
 	}
+	if server.store.AdminMustResetPassword(sess.AdminID) {
+		writeJSON(writer, http.StatusForbidden, map[string]string{"error": "password reset required"})
+		return
+	}
 
 	rel := strings.TrimPrefix(request.URL.Path, "/admin/api")
 	switch {
@@ -981,7 +1128,7 @@ func (server *server) adminAPI(writer http.ResponseWriter, request *http.Request
 	case rel == "/scripts" && request.Method == http.MethodGet:
 		server.adminAPIListScripts(writer)
 	case rel == "/scripts" && request.Method == http.MethodPost:
-		server.adminAPIUploadScript(writer, request)
+		server.adminAPIUploadScript(writer, request, sess)
 	case strings.HasPrefix(rel, "/scripts/") && request.Method == http.MethodDelete:
 		server.adminAPIDeleteScript(writer, strings.TrimPrefix(rel, "/scripts/"))
 	case rel == "/backup" && (request.Method == http.MethodGet || request.Method == http.MethodPost):
@@ -1190,7 +1337,8 @@ func (server *server) adminAPIUpdatePassword(writer http.ResponseWriter, request
 		writeJSON(writer, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if err := server.store.UpdateAdminPassword(input.ID, input.Password); err != nil {
+	mustReset := input.ID != sess.AdminID
+	if err := server.store.UpdateAdminPassword(input.ID, input.Password, mustReset); err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, errAdminNotFound) {
 			status = http.StatusNotFound
@@ -1253,7 +1401,7 @@ func (server *server) adminAPIListScripts(writer http.ResponseWriter) {
 	writeJSON(writer, http.StatusOK, map[string]any{"scripts": server.listScriptDetails()})
 }
 
-func (server *server) adminAPIUploadScript(writer http.ResponseWriter, request *http.Request) {
+func (server *server) adminAPIUploadScript(writer http.ResponseWriter, request *http.Request, sess adminSession) {
 	var input struct {
 		Name   string `json:"name"`
 		Source string `json:"source"`
@@ -1262,7 +1410,7 @@ func (server *server) adminAPIUploadScript(writer http.ResponseWriter, request *
 		writeJSON(writer, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	id, err := server.store.SaveScript(input.Name, input.Source)
+	id, err := server.store.SaveScriptBy(input.Name, input.Source, sess.Username)
 	if err != nil {
 		writeJSON(writer, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
