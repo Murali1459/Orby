@@ -25,6 +25,7 @@ type server struct {
 	plugins       map[string]pluginapi.Plugin
 	presets       presetConfig
 	store         *jsonStateStore
+	runLogs       *scriptRunLogStore
 	connections   *connectionPool
 	sessions      adminSessionStore
 	broadcaster   *stateBroadcaster
@@ -47,14 +48,17 @@ func newServer() (*server, error) {
 	if err != nil {
 		return nil, err
 	}
+	dataDir := strings.TrimSpace(os.Getenv("ORBY_DATA_DIR"))
 	sessionsPath := ""
-	if dataDir := strings.TrimSpace(os.Getenv("ORBY_DATA_DIR")); dataDir != "" {
+	if dataDir != "" {
 		sessionsPath = filepath.Join(dataDir, "sessions.json")
 	}
 	app := &server{
 		pageTemplate: pageTemplate, blockTemplate: blockTemplate,
 		staticHandler: staticHandler,
-		plugins:       registry, store: store, connections: newConnectionPool(10 * time.Minute),
+		plugins:       registry, store: store,
+		runLogs:     newScriptRunLogStore(dataDir),
+		connections: newConnectionPool(10 * time.Minute),
 		broadcaster: newStateBroadcaster(),
 	}
 	app.sessions.init(sessionsPath)
@@ -288,6 +292,9 @@ func (server *server) Close() {
 	server.connections.Close()
 	if server.broadcaster != nil {
 		server.broadcaster.Close()
+	}
+	if server.runLogs != nil {
+		server.runLogs.Close()
 	}
 }
 

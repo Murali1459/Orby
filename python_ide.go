@@ -82,9 +82,7 @@ type pythonBridgeResponse struct {
 
 var pythonPageTemplate = template.Must(template.New("python-ide").Parse(`<!doctype html>
 <html lang="en" data-theme="void"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Orby Python Workspace</title><link rel="icon" href="/static/icons/orby.svg" type="image/svg+xml"><style>
-:root{color-scheme:dark;font:14px ui-monospace,SFMono-Regular,Menlo,monospace;background:#090d13;color:#dce5f0}*{box-sizing:border-box}body{margin:0;height:100vh;display:grid;grid-template-rows:auto 1fr auto;background:radial-gradient(circle at top,#152033,#090d13 55%)}header{display:flex;align-items:center;gap:14px;padding:13px 18px;border-bottom:1px solid #263244;background:#0d131d}header strong{font-size:16px;color:#fff}header span{color:#8290a4;font-size:12px}.workspace{display:grid;grid-template-columns:230px minmax(360px,1fr) minmax(320px,.8fr);min-height:0}.pane{display:flex;flex-direction:column;min-width:0;min-height:0}.pane+ .pane{border-left:1px solid #263244}.pane-label{padding:9px 12px;color:#91a0b5;border-bottom:1px solid #263244;background:#0c121b}.pane-label small{float:right;color:#66758a}.preset-pane{display:flex;flex-direction:column;min-width:0;min-height:0;border-right:1px solid #263244;background:#0b111a}.preset-search{padding:9px;border-bottom:1px solid #202b3b}.preset-search input{width:100%;border:1px solid #2b3a50;border-radius:5px;padding:7px 9px;background:#0f1722;color:#dce5f0;font:inherit;outline:none}.preset-search input:focus{border-color:#5b86df;box-shadow:0 0 0 2px #315b9c55}.preset-list{overflow:auto;padding:7px;display:flex;flex-direction:column;gap:5px}.preset-empty{padding:18px 8px;color:#66758a;text-align:center}.preset-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;width:100%;border:1px solid transparent;border-radius:6px;padding:8px;background:#101925;color:#dce5f0;text-align:left;cursor:grab}.preset-item:hover,.preset-item:focus-visible{border-color:#3b5d91;background:#142135;outline:none}.preset-item.is-dragging{opacity:.5}.preset-badge{min-width:30px;border-radius:4px;padding:3px 5px;background:#21324a;color:#9cc0ff;font-size:10px;text-align:center;text-transform:uppercase}.preset-copy{min-width:0}.preset-copy strong,.preset-copy small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.preset-copy strong{font-size:12px}.preset-copy small{margin-top:3px;color:#718097;font-size:10px}.preset-handle{color:#56667d;letter-spacing:-2px}.editor{position:relative;flex:1;min-height:0;background:#090d13}.editor.is-drag-over{box-shadow:inset 0 0 0 2px #5b86df}.editor textarea,.editor-highlight,#output{margin:0;width:100%;border:0;outline:0;padding:18px;font:14px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;tab-size:4}.editor textarea,.editor-highlight{position:absolute;inset:0;height:100%;resize:none;overflow:auto;white-space:pre;word-wrap:normal}.editor-highlight{pointer-events:none;color:#dce5f0;background:#090d13;scrollbar-width:none}.editor-highlight::-webkit-scrollbar{display:none}.editor textarea{z-index:1;background:transparent;color:transparent;-webkit-text-fill-color:transparent;caret-color:#fff}.editor textarea::selection{background:#315b9c99}.tok-comment{color:#637083;font-style:italic}.tok-string{color:#a7d88d}.tok-keyword{color:#c792ea;font-weight:600}.tok-builtin{color:#82aaff}.tok-number{color:#f6c177}.tok-decorator{color:#f0a36b}#output{flex:1;overflow:auto;white-space:pre-wrap;background:#090d13;color:#b9f6ca}footer{display:flex;align-items:center;gap:12px;padding:11px 16px;border-top:1px solid #263244;background:#0d131d}button{border:1px solid #4676d7;border-radius:6px;padding:8px 18px;background:#2459c4;color:#fff;font:inherit;cursor:pointer}button:disabled{opacity:.55;cursor:wait}footer span{color:#8290a4;font-size:12px}code{color:#8cb4ff}@media(max-width:900px){.workspace{grid-template-columns:1fr;grid-template-rows:auto minmax(260px,1fr) minmax(220px,1fr)}.preset-pane{max-height:180px;border-right:0;border-bottom:1px solid #263244}.preset-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}.pane+ .pane{border-left:0;border-top:1px solid #263244}}@media(forced-colors:active){.editor-highlight{display:none}.editor textarea{color:CanvasText;-webkit-text-fill-color:CanvasText}}
-</style><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/experimental/tokens.css?v=3"><link rel="stylesheet" href="/static/python_ide.css?v=3"></head><body><header class="python-topbar"><a class="operator-brand" href="/" aria-label="Back to Orby workbench"><span class="brand-mark" aria-hidden="true"><img src="/static/icons/orby.svg" alt=""></span><span class="brand-copy"><strong>Orby</strong><small>query me maybe</small></span></a><span class="python-context">Python workspace</span><div class="python-runtime"><span class="auth-badge">Authenticated</span><span id="run-state" data-state="idle"><span class="status-dot"></span><span id="run-state-text">Ready</span></span><a class="python-logout" href="{{.RunnerPath}}">Runner</a><form method="post" action="{{.LogoutPath}}"><button class="python-logout" type="submit">Logout</button></form></div></header>
+<title>Orby Python Workspace</title><link rel="icon" href="/static/icons/orby.svg" type="image/svg+xml"><script src="/static/experimental/init.js"></script><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/experimental/tokens.css?v=3"><link rel="stylesheet" href="/static/python_ide.css?v=5"></head><body><header class="python-topbar"><a class="operator-brand" href="/" aria-label="Back to Orby workbench"><span class="brand-mark" aria-hidden="true"><img src="/static/icons/orby.svg" alt=""></span><span class="brand-copy"><strong>Orby</strong><small>query me maybe</small></span></a><span class="python-context">Python workspace</span><div class="python-runtime"><span class="auth-badge">Authenticated</span><span id="run-state" data-state="idle"><span class="status-dot"></span><span id="run-state-text">Ready</span></span><a class="python-logout" href="{{.RunnerPath}}">Runner</a><form method="post" action="{{.LogoutPath}}"><button class="python-logout" type="submit">Logout</button></form></div></header>
 <main class="workspace"><aside class="preset-pane" aria-label="Presets and scripts"><div class="pane-section"><div class="pane-label">Preset clients <small>{{len .Connections}}</small></div><label class="preset-search"><input id="preset-filter" type="search" placeholder="Filter presets…" autocomplete="off" aria-label="Filter presets"></label><div id="preset-list" class="preset-list">{{range .Connections}}<button type="button" class="preset-item" draggable="true" data-preset-id="{{.ID}}" data-preset-name="{{.Name}}" title="Drag into the script or click to insert"><span class="tool-badge {{.ColorClass}}">{{.Badge}}</span><span class="preset-copy"><strong>{{.Name}}</strong><small>{{.Profile}} · {{.Environment}}</small></span><span class="preset-handle" aria-hidden="true">⋮⋮</span></button>{{else}}<p class="preset-empty">No preset connections configured.</p>{{end}}</div></div><div class="pane-section"><div class="pane-label">Saved scripts <small id="script-count">0</small></div><label class="preset-search"><input id="script-filter" type="search" placeholder="Filter scripts…" autocomplete="off" aria-label="Filter scripts"></label><div id="script-list" class="preset-list"></div></div></aside><section class="pane"><div class="pane-label"><span>script.py</span><small>Python 3</small></div><div class="editor"><div id="cm-host"></div><textarea id="source" hidden spellcheck="false" autocomplete="off" autocapitalize="off">from orby import client, connections
 
 print(connections())
@@ -121,11 +119,11 @@ print(connections())
     </form>
   </div>
 </div>
-<script src="/static/vendor/orby-editor.js?v=2"></script><script type="module" src="/static/python_ide.js?v=3"></script></body></html>`))
+<script src="/static/vendor/orby-editor.js?v=3"></script><script type="module" src="/static/python_ide.js?v=3"></script></body></html>`))
 
 var pythonLoginTemplate = template.Must(template.New("python-login").Parse(`<!doctype html>
 <html lang="en" data-theme="void"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign in · Orby Python Workspace</title><link rel="icon" href="/static/icons/orby.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/experimental/tokens.css?v=3"><link rel="stylesheet" href="/static/python_ide.css?v=2"></head>
+<title>Sign in · Orby Python Workspace</title><link rel="icon" href="/static/icons/orby.svg" type="image/svg+xml"><script src="/static/experimental/init.js"></script><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/experimental/tokens.css?v=3"><link rel="stylesheet" href="/static/python_ide.css?v=5"></head>
 <body class="python-login-body python-login-static-art"><main class="python-login-card"><a class="operator-brand" href="/" aria-label="Back to Orby workbench"><span class="brand-mark" aria-hidden="true"><img src="/static/icons/orby.svg" alt=""></span><span class="brand-copy"><strong>Orby</strong><small>query me maybe</small></span></a><div><p class="python-login-eyebrow">Python workspace</p><h1>Sign in</h1><p>Use your configured workspace credentials.</p></div>{{if .Error}}<p class="python-login-error" role="alert">{{.Error}}</p>{{end}}<form method="post" action="{{.LoginPath}}">{{if .Next}}<input type="hidden" name="next" value="{{.Next}}">{{end}}<label>Username<input name="username" autocomplete="username" required autofocus></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button type="submit">Sign in</button></form></main></body></html>`))
 
 type pythonLoginData struct {
@@ -401,31 +399,71 @@ func (server *server) runPythonRequest(writer http.ResponseWriter, request *http
 		writeJSON(writer, http.StatusBadRequest, pythonRunResponse{Error: "script cannot be empty"})
 		return
 	}
-	server.servePythonRun(writer, request, input.Script, input.Args)
+	server.servePythonRun(writer, request, input.Script, input.Args, pythonRunMeta{
+		Source:   "ide",
+		ScriptID: "(inline)",
+	})
 }
 
-func (server *server) servePythonRun(writer http.ResponseWriter, request *http.Request, source string, args map[string]any) {
+func (server *server) servePythonRun(writer http.ResponseWriter, request *http.Request, source string, args map[string]any, meta pythonRunMeta) {
 	// Script execution has no configured deadline. Clear the HTTP server's
 	// general response-write deadline for this request as well, otherwise a
 	// healthy long-running script would lose its response after 60 seconds.
 	_ = http.NewResponseController(writer).SetWriteDeadline(time.Time{})
+	startedAt := time.Now().UTC()
+	var result pythonRunResponse
+	var status int
 	if strings.Contains(request.Header.Get("Accept"), "text/event-stream") {
-		server.streamPythonResult(writer, request, source, args)
+		result, status = server.streamPythonResult(writer, request, source, args)
+	} else {
+		result, status = server.executePython(request.Context(), source, args)
+		writeJSON(writer, status, result)
+	}
+	server.recordPythonExecution(request, startedAt, args, meta, result, status)
+}
+
+func (server *server) recordPythonExecution(request *http.Request, startedAt time.Time, args map[string]any, meta pythonRunMeta, result pythonRunResponse, status int) {
+	if server.runLogs == nil {
 		return
 	}
-	result, status := server.executePython(request.Context(), source, args)
-	writeJSON(writer, status, result)
+	runStatus := "error"
+	switch {
+	case request != nil && request.Context().Err() != nil:
+		runStatus = "cancelled"
+	case status == http.StatusOK:
+		runStatus = "success"
+	}
+	logText := result.Output
+	if strings.TrimSpace(logText) == "" && result.Error != "" {
+		logText = result.Error + "\n"
+	}
+	actor := server.pythonSessionUsername(request)
+	if actor == "" {
+		actor = "Anonymous"
+	}
+	server.runLogs.Record(scriptRunRecord{
+		StartedAt:  startedAt,
+		DurationMS: time.Since(startedAt).Milliseconds(),
+		Source:     meta.Source,
+		ScriptID:   meta.ScriptID,
+		Actor:      actor,
+		Args:       args,
+		Status:     runStatus,
+		Error:      result.Error,
+		Truncated:  result.Truncated,
+	}, logText)
 }
 
 func (server *server) executePython(parent context.Context, source string, args map[string]any) (pythonRunResponse, int) {
 	return server.executePythonWithOutput(parent, source, args, nil)
 }
 
-func (server *server) streamPythonResult(writer http.ResponseWriter, request *http.Request, source string, args map[string]any) {
+func (server *server) streamPythonResult(writer http.ResponseWriter, request *http.Request, source string, args map[string]any) (pythonRunResponse, int) {
 	flusher, ok := writer.(http.Flusher)
 	if !ok {
-		writeJSON(writer, http.StatusInternalServerError, pythonRunResponse{Error: "streaming is unavailable"})
-		return
+		res := pythonRunResponse{Error: "streaming is unavailable"}
+		writeJSON(writer, http.StatusInternalServerError, res)
+		return res, http.StatusInternalServerError
 	}
 	writer.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	writer.Header().Set("X-Accel-Buffering", "no")
@@ -441,6 +479,7 @@ func (server *server) streamPythonResult(writer http.ResponseWriter, request *ht
 		"ok": status == http.StatusOK, "status": status,
 		"truncated": result.Truncated,
 	})
+	return result, status
 }
 
 func writePythonSSE(writer io.Writer, flusher http.Flusher, event string, value any) {
@@ -665,6 +704,9 @@ func (buffer *limitedBuffer) Truncated() bool {
 }
 
 func pythonPrelude(connections []pythonConnectionView) string {
+	if len(connections) == 0 {
+		connections = []pythonConnectionView{}
+	}
 	encoded, _ := json.Marshal(connections)
 	return `import json as _json
 import os as _os
@@ -673,7 +715,7 @@ import sys as _sys
 import threading as _threading
 import types as _types
 
-_CONNECTIONS = ` + string(encoded) + `
+_CONNECTIONS = _json.loads(` + strconv.Quote(string(encoded)) + `)
 _request_pipe = _os.fdopen(3, "w", encoding="utf-8", buffering=1)
 _response_pipe = _os.fdopen(4, "r", encoding="utf-8", buffering=1)
 _bridge_lock = _threading.Lock()

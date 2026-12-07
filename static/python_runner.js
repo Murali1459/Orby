@@ -225,7 +225,10 @@
     setHidden(selectedAuthorEl, false);
     setText(readmeBody, description);
     setHidden(readmeWrap, !description);
-    setText(preview, currentScript);
+    if (preview) {
+      if (window.OrbyEditor?.highlightPython) preview.innerHTML = window.OrbyEditor.highlightPython(currentScript);
+      else preview.textContent = currentScript;
+    }
     setHidden(toggleSourceBtn, false);
 
     currentArgs = Array.isArray(data.args) ? data.args : [];

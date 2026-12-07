@@ -1,24 +1,76 @@
 body {
   display: grid;
-  grid-template-rows: 48px minmax(0, 1fr) 58px;
+  grid-template-rows: 46px minmax(0, 1fr) 58px;
+  color-scheme: dark;
   background:
     radial-gradient(circle at 22% -12%, var(--bg-glow-1), transparent 34%),
     radial-gradient(circle at 88% 8%, var(--bg-glow-2), transparent 28%),
     var(--bg);
   color: var(--text);
-  font: 12px/1.5 var(--sans);
+  font: 400 var(--fs-base)/1.5 var(--sans);
+}
+
+body,
+body * {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, .14) transparent;
+}
+
+body ::-webkit-scrollbar { width: 8px; height: 8px; }
+body ::-webkit-scrollbar-track,
+body ::-webkit-scrollbar-corner { background: transparent; }
+body ::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: var(--pill);
+  background: rgba(255, 255, 255, .10);
+  background-clip: padding-box;
+}
+body ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, .17);
+  background-clip: padding-box;
+}
+
+.operator-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--text);
+  text-decoration: none;
+}
+.brand-mark {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  background: var(--raised);
+  border: 1px solid var(--line-strong);
+  filter: none;
+}
+.brand-mark img { width: 20px; height: 20px; display: block; }
+.brand-copy { display: grid; }
+
+.status-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-4);
 }
 
 .python-topbar {
-  height: 48px;
+  height: 46px;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 16px;
+  padding: 0 12px;
   border-bottom: 1px solid var(--line);
   background: var(--panel);
   white-space: nowrap;
 }
+.python-topbar .brand-copy { line-height: 1.15; }
+.python-topbar .brand-copy strong { font-size: var(--fs-lg); font-weight: 560; letter-spacing: -.022em; }
+.python-topbar .brand-copy small { margin-top: 2px; color: var(--text-4); font: 500 var(--fs-2xs)/1 var(--mono); letter-spacing: .18em; text-transform: uppercase; }
 
 .python-context {
   min-width: 0;
@@ -50,9 +102,16 @@ body {
 
 .python-logout:hover,
 .python-logout:focus-visible {
-  border-color: rgba(248, 113, 113, .4);
-  background: rgba(248, 113, 113, .08);
-  color: var(--red);
+  border-color: var(--line-strong);
+  background: var(--hover);
+  color: var(--text);
+}
+
+.python-runtime form .python-logout:hover,
+.python-runtime form .python-logout:focus-visible {
+  border-color: rgba(255, 100, 112, .45);
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 .auth-badge {
@@ -144,8 +203,8 @@ body {
   font: 11px var(--sans);
 }
 
-.preset-search input:hover { border-color: #52525b; }
-.preset-search input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 22%, transparent); }
+.preset-search input:hover { border-color: var(--line-strong); }
+.preset-search input:focus { border-color: var(--accent-edge); box-shadow: 0 0 0 2px var(--accent-soft); }
 
 .preset-list {
   min-height: 0;
@@ -430,25 +489,42 @@ header, .python-topbar { background: var(--glass); border-bottom: 1px solid var(
 .preset-item .tool-badge, .preset-badge {
   width: 29px; height: 29px; min-width: 29px; padding: 0;
   display: grid; place-items: center;
-  border-radius: 50%; border: 1px solid;
+  border-radius: 50%; border: 1px solid var(--line-strong);
+  background: var(--raised); color: var(--text-2);
   font: 600 var(--fs-2xs)/1 var(--mono); letter-spacing: .02em;
 }
+.preset-item .tool-aerospike {
+  color: var(--cyan);
+  background: var(--cyan-soft);
+  border-color: rgba(84, 224, 232, .28);
+}
+.preset-item .tool-redis {
+  color: var(--redis);
+  background: var(--redis-soft);
+  border-color: rgba(255, 125, 135, .28);
+}
 .preset-copy strong { color: var(--text); font-size: var(--fs-sm); font-weight: 500; }
-.preset-copy small { color: var(--text-4); font: 400 var(--fs-2xs)/1.35 var(--mono); }
+.preset-copy small { color: var(--text-4); font: 400 var(--fs-xs)/1.35 var(--mono); }
 .preset-handle { color: var(--text-4); }
 .editor { background: var(--panel); }
 .output-pane, #output { background: var(--panel-2); }
-#output { color: var(--text-2); font: 400 var(--fs-sm)/1.7 var(--mono); }
-footer, .python-footer { background: var(--glass); border-top: 1px solid var(--line); color: var(--text-4); }
+#output { color: var(--text-2); font: 400 var(--fs-base)/1.6 var(--mono); }
+footer, .python-footer { background: var(--glass); border-top: 1px solid var(--line); color: var(--text-4); font-size: var(--fs-xs); }
 #run {
   border-radius: var(--r-md);
   background: linear-gradient(135deg, var(--accent-2), var(--accent) 60%, var(--accent-3));
-  color: #fff; font-weight: 560;
+  color: #fff; font-size: var(--fs-md); font-weight: 560;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 10px 26px -12px var(--accent-edge);
 }
-.python-copy, .python-logout { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; border: 1px solid var(--line); border-radius: var(--r-sm); background: transparent; color: var(--text-3); font-weight: 500; }
+.python-copy, .python-logout { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; border: 1px solid var(--line); border-radius: var(--r-sm); background: transparent; color: var(--text-3); font-size: var(--fs-xs); font-weight: 500; }
 .python-copy:hover, .python-logout:hover { background: var(--hover); border-color: var(--line-strong); color: var(--text); }
+#delete-script:hover, #delete-script:focus-visible { border-color: rgba(255, 100, 112, .45); background: var(--danger-soft); color: var(--danger); }
+.python-runtime form .python-logout:hover, .python-runtime form .python-logout:focus-visible { border-color: rgba(255, 100, 112, .45); background: var(--danger-soft); color: var(--danger); }
 .auth-badge { color: var(--ok); }
+.python-login-card { border: 1px solid var(--line-strong); border-radius: var(--r-xl); background: var(--panel); box-shadow: var(--shadow-pop); }
+.python-login-card input { border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--raised); color: var(--text); font: 400 var(--fs-md)/1 var(--sans); }
+.python-login-card input:focus { border-color: var(--accent-edge); box-shadow: 0 0 0 2px var(--accent-soft); }
+.python-login-card form button { border-radius: var(--r-md); background: linear-gradient(135deg, var(--accent-2), var(--accent) 60%, var(--accent-3)); color: #fff; font-size: var(--fs-md); font-weight: 560; }
 
 .python-script-select {
   height: 34px; max-width: 180px; padding: 0 8px;
@@ -464,7 +540,7 @@ footer, .python-footer { background: var(--glass); border-top: 1px solid var(--l
 .script-item .script-badge { color: var(--accent-2); border-color: var(--accent-edge); background: var(--accent-soft); }
 .script-item.is-active { border-color: var(--accent-edge); background: var(--accent-soft); color: var(--text); }
 .script-item .script-name { color: var(--text); font-size: var(--fs-sm); font-weight: 500; }
-.script-item .script-meta { color: var(--text-4); font: 400 var(--fs-2xs)/1.35 var(--mono); }
+.script-item .script-meta { color: var(--text-4); font: 400 var(--fs-xs)/1.35 var(--mono); }
 .script-item .script-delete { border: 0; background: none; color: var(--text-4); width: 24px; height: 24px; border-radius: var(--r-xs); display: grid; place-items: center; font-size: 14px; }
 .script-item .script-delete:hover { background: var(--danger-soft); color: var(--danger); }
 

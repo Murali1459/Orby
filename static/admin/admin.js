@@ -5,8 +5,10 @@
   const esc = (v) =>
     String(v ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 
-  let state = { version: 0, currentAdmin: {}, admins: [], profiles: [], tools: [], pythonIde: { enabled: false, path: "/_orby/python" }, scripts: [] };
+  let state = { version: 0, currentAdmin: {}, admins: [], profiles: [], tools: [], pythonIde: { enabled: false, path: "/_orby/python" }, scripts: [], runCount: 0 };
   let editingConnID = "";
+  let currentRuns = [];
+  let runsLoadSeq = 0;
 
   let toastTimer = 0;
 
@@ -181,6 +183,9 @@
     document.querySelectorAll(".admin-panel").forEach((panel) => {
       panel.hidden = panel.dataset.panel !== name;
     });
+    if (name === "runs") {
+      loadRuns();
+    }
   }
 
   document.querySelectorAll(".admin-tab").forEach((btn) => {
@@ -431,6 +436,8 @@
     renderConnectionsTable();
     renderAdmins();
     renderScripts();
+    const runCountEl = $("#tab-count-runs");
+    if (runCountEl) runCountEl.textContent = String(state.runCount || 0);
   }
 
   async function refreshState() {
@@ -861,6 +868,157 @@
         showToast(err.message, "error");
       }
     });
+  });
+
+  function formatDuration(ms) {
+    const n = Number(ms) || 0;
+    if (n < 1000) return `${n}ms`;
+    return `${(n / 1000).toFixed(2)}s`;
+  }
+
+  function formatArgsSummary(args) {
+    if (!args || typeof args !== "object" || Object.keys(args).length === 0) return "—";
+    try {
+      return JSON.stringify(args);
+    } catch {
+      return "[unserializable]";
+    }
+  }
+
+  function runStatusPillClass(status) {
+    if (status === "success") return "admin-pill-prod";
+    if (status === "cancelled") return "admin-pill-stage";
+    return "admin-pill-error";
+  }
+
+  function renderRunsTable() {
+    const wrap = $("#runs-table-wrap");
+    if (!wrap) return;
+    if (!currentRuns.length) {
+      wrap.innerHTML = `<p class="admin-empty">No matching execution logs found within the 7-day retention window.</p>`;
+      return;
+    }
+    const rows = currentRuns.map((run) => {
+      const when = run.startedAt ? new Date(run.startedAt).toLocaleString() : "—";
+      const argsSummary = formatArgsSummary(run.args);
+      const srcLabel = run.source === "ide" ? "IDE" : "Runner";
+      return `<tr>
+        <td><code>${esc(when)}</code></td>
+        <td><strong>${esc(run.scriptId || "—")}</strong><br><small class="admin-submeta">${esc(srcLabel)}</small></td>
+        <td>${esc(run.actor || "Anonymous")}</td>
+        <td><div class="admin-run-args-cell" title="${esc(argsSummary)}"><code>${esc(argsSummary)}</code></div></td>
+        <td><span class="admin-pill ${runStatusPillClass(run.status)}">${esc(run.status || "unknown")}</span></td>
+        <td><code>${esc(formatDuration(run.durationMs))}</code></td>
+        <td><button type="button" class="admin-btn admin-btn-ghost" data-view-run="${esc(run.id)}">View Log</button></td>
+      </tr>`;
+    }).join("");
+    wrap.innerHTML = `<table class="admin-table">
+      <thead>
+        <tr>
+          <th>Time</th>
+          <th>Script</th>
+          <th>Actor</th>
+          <th>Args</th>
+          <th>Status</th>
+          <th>Duration</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+  }
+
+  function formatByteSize(bytes) {
+    const n = Number(bytes) || 0;
+    if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+    if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${n} B`;
+  }
+
+  async function loadRuns() {
+    const seq = ++runsLoadSeq;
+    const status = $("#runs-status-filter")?.value || "";
+    const q = $("#runs-filter")?.value?.trim() || "";
+    const params = new URLSearchParams();
+    if (status) params.set("status", status);
+    if (q) params.set("q", q);
+    const qs = params.toString();
+    try {
+      const data = await apiJSON(`/admin/api/runs${qs ? `?${qs}` : ""}`);
+      if (seq !== runsLoadSeq) return;
+      currentRuns = Array.isArray(data.runs) ? data.runs : [];
+      if (!status && !q) {
+        state.runCount = currentRuns.length;
+        const countEl = $("#tab-count-runs");
+        if (countEl) countEl.textContent = String(state.runCount);
+      }
+      const noteEl = $("#runs-retention-note");
+      if (noteEl && typeof data.totalBytes === "number" && typeof data.maxTotalBytes === "number") {
+        noteEl.textContent = `Using ${formatByteSize(data.totalBytes)} of ${formatByteSize(data.maxTotalBytes)} (${data.retentionDays || 7}-day retention; oldest purged first).`;
+      }
+      renderRunsTable();
+    } catch (err) {
+      if (seq !== runsLoadSeq) return;
+      showToast(err.message, "error");
+    }
+  }
+
+  function closeRunLogModal() {
+    const modal = $("#run-log-modal");
+    if (modal) modal.hidden = true;
+  }
+
+  async function openRunLogModal(runID) {
+    const modal = $("#run-log-modal");
+    if (!modal || !runID) return;
+    try {
+      const data = await apiJSON(`/admin/api/runs/${encodeURIComponent(runID)}`);
+      const run = data.run || {};
+      const logText = typeof data.log === "string" ? data.log : "";
+      $("#run-log-eyebrow").textContent = `${run.source === "ide" ? "Python IDE" : "Script Runner"} · ${run.id || runID}`;
+      $("#run-log-title").textContent = run.scriptId || "Script Run";
+      const metaItems = [
+        `<span><strong>Actor:</strong> ${esc(run.actor || "Anonymous")}</span>`,
+        `<span><strong>Started:</strong> ${esc(run.startedAt ? new Date(run.startedAt).toLocaleString() : "—")}</span>`,
+        `<span><strong>Duration:</strong> <code>${esc(formatDuration(run.durationMs))}</code></span>`,
+        `<span><strong>Status:</strong> <span class="admin-pill ${runStatusPillClass(run.status)}">${esc(run.status || "unknown")}</span></span>`,
+        run.logBytes ? `<span><strong>Output:</strong> <code>${esc(run.logBytes)} B${run.truncated ? " (truncated)" : ""}</code></span>` : "",
+        run.error ? `<span><strong>Error:</strong> <code>${esc(run.error)}</code></span>` : "",
+      ].filter(Boolean);
+      $("#run-log-meta").innerHTML = metaItems.join("");
+      $("#run-log-args").textContent = run.args && Object.keys(run.args).length ? JSON.stringify(run.args, null, 2) : "(no args)";
+      $("#run-log-output").textContent = logText || "(no output captured)";
+      modal.hidden = false;
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
+  $("#runs-status-filter")?.addEventListener("change", () => loadRuns());
+  $("#runs-filter")?.addEventListener("input", () => loadRuns());
+  $("#runs-refresh-btn")?.addEventListener("click", () => loadRuns());
+  $("#runs-table-wrap")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-view-run]");
+    if (btn) openRunLogModal(btn.dataset.viewRun);
+  });
+  $("#run-log-close")?.addEventListener("click", closeRunLogModal);
+  $("#run-log-done")?.addEventListener("click", closeRunLogModal);
+  $("#run-log-modal")?.addEventListener("click", (e) => {
+    if (e.target === $("#run-log-modal")) closeRunLogModal();
+  });
+  $("#run-log-copy")?.addEventListener("click", async () => {
+    const txt = $("#run-log-output")?.textContent || "";
+    try {
+      await navigator.clipboard.writeText(txt);
+      showToast("Execution log copied to clipboard.");
+    } catch {
+      showToast("Clipboard copy failed.", "error");
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && $("#run-log-modal") && !$("#run-log-modal").hidden) {
+      closeRunLogModal();
+    }
   });
 
   refreshState().catch((err) => showToast(err.message, "error"));

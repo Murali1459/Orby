@@ -186,7 +186,7 @@
 }
 .script-meta {
   color: var(--text-4);
-  font: 400 var(--fs-2xs)/1.2 var(--mono);
+  font: 400 var(--fs-xs)/1.35 var(--mono);
 }
 .runner-empty-list {
   padding: 20px 10px;
@@ -197,19 +197,25 @@
 
 .runner-source-wrap {
   flex: 0 0 auto;
-  max-height: 220px;
+  max-height: 240px;
   overflow: auto;
   border-bottom: 1px solid var(--line);
-  background: rgba(0, 0, 0, .18);
+  background: var(--panel);
 }
 .runner-preview {
   margin: 0;
   padding: 10px 12px;
   color: var(--text-2);
-  font: 400 var(--fs-xs)/1.55 var(--mono);
+  font: 400 var(--fs-base)/1.6 var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.runner-preview .tok-keyword { color: var(--accent-2); font-weight: 600; }
+.runner-preview .tok-string { color: var(--ok); }
+.runner-preview .tok-number { color: var(--warn); }
+.runner-preview .tok-comment { color: var(--text-4); font-style: italic; }
+.runner-preview .tok-decorator,
+.runner-preview .tok-builtin { color: var(--cyan); }
 
 .runner-form {
   flex: 1;
@@ -237,7 +243,7 @@
   max-height: 180px;
   overflow-y: auto;
   color: var(--text-2);
-  font: 400 var(--fs-xs)/1.55 var(--sans);
+  font: 400 var(--fs-md)/1.55 var(--sans);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -250,7 +256,8 @@
   padding: 9px 11px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
-  background: var(--panel);
+  background: var(--overlay);
+  backdrop-filter: blur(10px);
   box-shadow: var(--shadow-pop);
   pointer-events: none;
 }
@@ -347,12 +354,14 @@
   border-radius: var(--r-sm);
   background: var(--raised);
   color: var(--text);
-  font: 400 var(--fs-sm)/1.4 var(--mono);
+  font: 400 var(--fs-md)/1.4 var(--mono);
   transition: border-color var(--dur-1), box-shadow var(--dur-1);
 }
 .runner-arg-val input[type="text"],
 .runner-arg-val input[type="number"],
 .runner-arg-val select { height: 32px; padding: 0 9px; }
+.runner-arg-val select option { background: var(--panel); color: var(--text); }
+.runner-arg-val input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
 .runner-arg-val textarea { resize: vertical; min-height: 68px; }
 .runner-arg-val input:focus,
 .runner-arg-val select:focus,

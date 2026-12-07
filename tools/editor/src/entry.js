@@ -4,6 +4,8 @@ import {
   placeholder as cmPlaceholder,
   drawSelection,
   highlightActiveLine,
+  highlightActiveLineGutter,
+  lineNumbers,
   tooltips,
   hoverTooltip,
 } from "@codemirror/view";
@@ -16,7 +18,7 @@ import {
   bracketMatching,
   indentUnit,
 } from "@codemirror/language";
-import { tags } from "@lezer/highlight";
+import { tags, tagHighlighter, highlightCode } from "@lezer/highlight";
 import {
   acceptCompletion,
   autocompletion,
@@ -303,6 +305,7 @@ const ideHighlight = HighlightStyle.define([
   { tag: tags.number, color: "var(--warn)" },
   { tag: tags.comment, color: "var(--text-4)", fontStyle: "italic" },
   { tag: tags.meta, color: "var(--cyan)" },
+  { tag: tags.standard(tags.variableName), color: "var(--cyan)" },
   { tag: tags.typeName, color: "var(--cyan)" },
   { tag: tags.variableName, color: "var(--text)" },
 ]);
@@ -311,8 +314,25 @@ const ideTheme = EditorView.theme({
   "&": { backgroundColor: "var(--panel)", color: "var(--text)", fontSize: "var(--fs-base)", height: "100%" },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: "var(--mono)", lineHeight: "1.6", overflow: "auto" },
-  ".cm-content": { padding: "16px", caretColor: "var(--accent-2)" },
+  ".cm-content": { padding: "14px 16px 14px 10px", caretColor: "var(--accent-2)" },
   ".cm-line": { padding: "0 2px" },
+  ".cm-gutters": {
+    backgroundColor: "var(--panel)",
+    color: "var(--text-4)",
+    borderRight: "1px solid var(--line-soft)",
+    fontFamily: "var(--mono)",
+    fontSize: "var(--fs-sm)",
+    userSelect: "none",
+  },
+  ".cm-lineNumbers .cm-gutterElement": {
+    padding: "0 10px 0 12px",
+    minWidth: "42px",
+    textAlign: "right",
+  },
+  ".cm-activeLineGutter": {
+    backgroundColor: "var(--panel-2)",
+    color: "var(--text-2)",
+  },
   ".cm-cursor": { borderLeftColor: "var(--accent-2)" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": { backgroundColor: "var(--accent-soft)" },
   ".cm-activeLine": { backgroundColor: "var(--panel-2)" },
@@ -321,6 +341,32 @@ const ideTheme = EditorView.theme({
   ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--accent-soft)", color: "var(--text)" },
   ".cm-completionMatchedText": { color: "var(--accent-2)", textDecoration: "none" },
 });
+
+const pyClassHighlighter = tagHighlighter([
+  { tag: tags.keyword, class: "tok-keyword" },
+  { tag: tags.string, class: "tok-string" },
+  { tag: tags.number, class: "tok-number" },
+  { tag: tags.comment, class: "tok-comment" },
+  { tag: tags.meta, class: "tok-decorator" },
+  { tag: [tags.standard(tags.variableName), tags.typeName], class: "tok-builtin" },
+]);
+
+export function highlightPython(code = "") {
+  const text = String(code ?? "");
+  const tree = pythonMode.parser.parse(text);
+  let html = "";
+  highlightCode(
+    text,
+    tree,
+    pyClassHighlighter,
+    (chunk, classes) => {
+      const safe = escapeHTML(chunk);
+      html += classes ? `<span class="${classes}">${safe}</span>` : safe;
+    },
+    () => { html += "\n"; },
+  );
+  return html;
+}
 
 export function createPython({ parent, value = "", onRun, onChange }) {
   const pool = [
@@ -341,6 +387,8 @@ export function createPython({ parent, value = "", onRun, onChange }) {
     state: EditorState.create({
       doc: value,
       extensions: [
+        lineNumbers(),
+        highlightActiveLineGutter(),
         history(),
         drawSelection(),
         highlightActiveLine(),

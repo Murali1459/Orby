@@ -1,5 +1,46 @@
 * { box-sizing: border-box; }
 
+html,
+body.admin-body,
+body.admin-auth-body {
+  color-scheme: dark;
+}
+
+body.admin-body,
+body.admin-body *,
+body.admin-auth-body,
+body.admin-auth-body * {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, .14) transparent;
+}
+
+body.admin-body ::-webkit-scrollbar,
+body.admin-auth-body ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+body.admin-body ::-webkit-scrollbar-track,
+body.admin-auth-body ::-webkit-scrollbar-track,
+body.admin-body ::-webkit-scrollbar-corner,
+body.admin-auth-body ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+body.admin-body ::-webkit-scrollbar-thumb,
+body.admin-auth-body ::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: var(--pill);
+  background: rgba(255, 255, 255, .10);
+  background-clip: padding-box;
+}
+
+body.admin-body ::-webkit-scrollbar-thumb:hover,
+body.admin-auth-body ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, .17);
+  background-clip: padding-box;
+}
+
 html:has(body.admin-body),
 html:has(body.admin-auth-body) {
   height: auto;
@@ -140,6 +181,15 @@ select:focus {
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
+select option {
+  background: var(--panel);
+  color: var(--text);
+}
+
+input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+
 .admin-checkbox {
   display: flex !important;
   align-items: center;
@@ -270,6 +320,18 @@ select:focus {
 .admin-btn-danger:hover:not(:disabled) {
   background: var(--danger);
   color: #fff;
+}
+
+.admin-btn-ghost {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--text-2);
+}
+
+.admin-btn-ghost:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--hover);
+  color: var(--text);
 }
 
 .admin-ghost-btn,
@@ -562,6 +624,86 @@ select:focus {
 .admin-pill-redis { color: var(--redis); background: var(--redis-soft); }
 .admin-pill-prod { color: var(--ok); background: var(--ok-soft); }
 .admin-pill-stage { color: var(--warn); background: var(--warn-soft); }
+.admin-pill-error { color: var(--danger); background: var(--danger-soft); }
+
+.admin-card-body {
+  display: grid;
+  gap: 14px;
+}
+
+.admin-runs-toolbar {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.admin-runs-toolbar select,
+.admin-runs-toolbar input,
+.admin-runs-toolbar .admin-btn {
+  height: 36px;
+}
+
+.admin-submeta {
+  display: inline-block;
+  margin-top: 2px;
+  color: var(--text-3);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+}
+
+.admin-run-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--raised);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.admin-run-meta strong {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.admin-run-section-title {
+  margin: 0;
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--text-3);
+}
+
+.admin-code-box {
+  margin: 0;
+  padding: 12px;
+  max-height: 280px;
+  overflow: auto;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.admin-code-box-compact {
+  max-height: 140px;
+}
+
+.admin-run-args-cell {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+}
 
 .admin-divider {
   border: 0;
@@ -671,7 +813,8 @@ select:focus {
 @media (max-width: 720px) {
   .admin-inline-form,
   .admin-form-grid,
-  .admin-extra-fields {
+  .admin-extra-fields,
+  .admin-runs-toolbar {
     grid-template-columns: 1fr;
   }
 }

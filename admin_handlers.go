@@ -353,7 +353,7 @@ var adminAuthTemplate = template.Must(template.New("admin-auth").Parse(`<!doctyp
   <link rel="icon" href="/static/icons/orby.svg" type="image/svg+xml">
   <script src="/static/experimental/init.js"></script>
   <link rel="stylesheet" href="/static/experimental/tokens.css?v=3">
-  <link rel="stylesheet" href="/static/admin/admin.css?v=4">
+  <link rel="stylesheet" href="/static/admin/admin.css?v=6">
 </head>
 <body class="admin-auth-body">
   <main class="admin-auth-card">
@@ -408,7 +408,7 @@ var adminDashboardTemplate = template.Must(template.New("admin-dashboard").Parse
   <link rel="icon" href="/static/icons/orby.svg" type="image/svg+xml">
   <script src="/static/experimental/init.js"></script>
   <link rel="stylesheet" href="/static/experimental/tokens.css?v=3">
-  <link rel="stylesheet" href="/static/admin/admin.css?v=4">
+  <link rel="stylesheet" href="/static/admin/admin.css?v=6">
 </head>
 <body class="admin-body">
   <header class="admin-topbar">
@@ -442,6 +442,9 @@ var adminDashboardTemplate = template.Must(template.New("admin-dashboard").Parse
       </button>
       <button type="button" class="admin-tab" role="tab" aria-selected="false" data-tab="scripts">
         Scripts <span class="admin-tab-count" id="tab-count-scripts">0</span>
+      </button>
+      <button type="button" class="admin-tab" role="tab" aria-selected="false" data-tab="runs">
+        Execution Logs <span class="admin-tab-count" id="tab-count-runs">0</span>
       </button>
       <button type="button" class="admin-tab" role="tab" aria-selected="false" data-tab="backup">
         Backup &amp; Restore
@@ -617,6 +620,32 @@ var adminDashboardTemplate = template.Must(template.New("admin-dashboard").Parse
       </div>
     </section>
 
+    <!-- Execution Logs Tab -->
+    <section class="admin-panel" data-panel="runs" hidden>
+      <div class="admin-card">
+        <div class="admin-card-head">
+          <div>
+            <p class="admin-eyebrow">7 Days · 100 MB Cap</p>
+            <h2>Script Execution Logs</h2>
+          </div>
+          <span class="admin-user-pill" id="runs-retention-note">100.0 MB cap · 7-day retention</span>
+        </div>
+        <div class="admin-card-body">
+          <div class="admin-runs-toolbar">
+            <select id="runs-status-filter" aria-label="Filter by execution status">
+              <option value="">All statuses</option>
+              <option value="success">Success</option>
+              <option value="error">Error</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+            <input id="runs-filter" type="search" placeholder="Search script, actor, args, or error…" aria-label="Search execution logs">
+            <button type="button" id="runs-refresh-btn" class="admin-btn admin-btn-ghost">Refresh</button>
+          </div>
+          <div id="runs-table-wrap" class="admin-table-wrap"></div>
+        </div>
+      </div>
+    </section>
+
     <!-- Backup & Restore Tab -->
     <section class="admin-panel" data-panel="backup" hidden>
       <div class="admin-grid-two">
@@ -737,7 +766,29 @@ var adminDashboardTemplate = template.Must(template.New("admin-dashboard").Parse
     </div>
   </div>
 
-  <script src="/static/admin/admin.js?v=5"></script>
+  <!-- Run Log Viewer Modal -->
+  <div id="run-log-modal" class="admin-modal-backdrop" hidden>
+    <div class="admin-modal admin-modal-wide" role="dialog" aria-modal="true" aria-labelledby="run-log-title">
+      <div class="admin-modal-head">
+        <div>
+          <p class="admin-eyebrow" id="run-log-eyebrow">Execution Log</p>
+          <h2 id="run-log-title">Script Run</h2>
+        </div>
+        <button type="button" class="admin-icon-btn" id="run-log-close" aria-label="Close">×</button>
+      </div>
+      <div id="run-log-meta" class="admin-run-meta"></div>
+      <h3 class="admin-run-section-title">Arguments</h3>
+      <pre id="run-log-args" class="admin-code-box admin-code-box-compact"></pre>
+      <h3 class="admin-run-section-title">Captured Output</h3>
+      <pre id="run-log-output" class="admin-code-box"></pre>
+      <div class="admin-modal-actions">
+        <button type="button" class="admin-btn admin-btn-ghost" id="run-log-copy">Copy Log</button>
+        <button type="button" class="admin-btn admin-btn-primary" id="run-log-done">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/admin/admin.js?v=8"></script>
 </body>
 </html>`))
 
@@ -1131,6 +1182,10 @@ func (server *server) adminAPI(writer http.ResponseWriter, request *http.Request
 		server.adminAPIUploadScript(writer, request, sess)
 	case strings.HasPrefix(rel, "/scripts/") && request.Method == http.MethodDelete:
 		server.adminAPIDeleteScript(writer, strings.TrimPrefix(rel, "/scripts/"))
+	case rel == "/runs" && request.Method == http.MethodGet:
+		server.adminAPIListRuns(writer, request)
+	case strings.HasPrefix(rel, "/runs/") && request.Method == http.MethodGet:
+		server.adminAPIGetRunLog(writer, strings.TrimPrefix(rel, "/runs/"))
 	case rel == "/backup" && (request.Method == http.MethodGet || request.Method == http.MethodPost):
 		server.adminAPIBackupExport(writer, request)
 	case rel == "/backup/inspect" && request.Method == http.MethodPost:
@@ -1165,6 +1220,36 @@ func (server *server) adminAPIState(writer http.ResponseWriter, sess adminSessio
 		"tools":     server.toolList(),
 		"pythonIde": presets.publicPythonIDE(),
 		"scripts":   server.listScriptDetails(),
+		"runCount":  len(server.runLogs.List("", "")),
+	})
+}
+
+func (server *server) adminAPIListRuns(writer http.ResponseWriter, request *http.Request) {
+	statusFilter := strings.TrimSpace(request.URL.Query().Get("status"))
+	query := strings.TrimSpace(request.URL.Query().Get("q"))
+	runs := server.runLogs.List(statusFilter, query)
+	writeJSON(writer, http.StatusOK, map[string]any{
+		"runs":          runs,
+		"retentionDays": int(runLogRetention / (24 * time.Hour)),
+		"totalBytes":    server.runLogs.TotalBytes(),
+		"maxTotalBytes": maxTotalRunLogBytes,
+	})
+}
+
+func (server *server) adminAPIGetRunLog(writer http.ResponseWriter, runID string) {
+	runID = strings.TrimSpace(runID)
+	if !runLogIDPattern.MatchString(runID) {
+		writeJSON(writer, http.StatusBadRequest, map[string]string{"error": "invalid run log id"})
+		return
+	}
+	rec, logText, ok := server.runLogs.GetLog(runID)
+	if !ok {
+		writeJSON(writer, http.StatusNotFound, map[string]string{"error": "execution log not found or expired"})
+		return
+	}
+	writeJSON(writer, http.StatusOK, map[string]any{
+		"run": rec,
+		"log": logText,
 	})
 }
 

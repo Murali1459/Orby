@@ -559,7 +559,10 @@ func (server *server) runSavedScriptRequest(writer http.ResponseWriter, request 
 			}
 		}
 	}
-	server.servePythonRun(writer, request, source, resolvedArgs)
+	server.servePythonRun(writer, request, source, resolvedArgs, pythonRunMeta{
+		Source:   "runner",
+		ScriptID: input.ScriptID,
+	})
 }
 
 func asString(v any) string {
@@ -620,7 +623,7 @@ var pythonRunnerTemplate = template.Must(template.New("python-runner").Parse(`<!
   <link rel="icon" href="/static/icons/orby.svg" type="image/svg+xml">
   <script src="/static/experimental/init.js"></script>
   <link rel="stylesheet" href="/static/experimental/tokens.css?v=3">
-  <link rel="stylesheet" href="/static/python_runner.css?v=7">
+  <link rel="stylesheet" href="/static/python_runner.css?v=10">
 </head>
 <body class="runner-body">
   <svg class="sprite" aria-hidden="true" focusable="false">
@@ -757,7 +760,8 @@ var pythonRunnerTemplate = template.Must(template.New("python-runner").Parse(`<!
     <p id="hover-tip-body"></p>
   </div>
 
-  <script src="/static/python_runner.js?v=6"></script>
+  <script src="/static/vendor/orby-editor.js?v=3"></script>
+  <script src="/static/python_runner.js?v=7"></script>
 </body>
 </html>`))
 
