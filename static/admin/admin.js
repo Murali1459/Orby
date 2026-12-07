@@ -282,10 +282,12 @@
     refs.port.value = refs.tool?.value === "aerospike" ? "3000" : "6379";
     refs.status.hidden = true;
     renderExtraFields(refs.extra, refs.tool?.value);
+    window.OrbySelect?.sync($("#connection-form"));
   }
 
   function closeConnEditModal() {
     editingConnID = "";
+    window.OrbySelect?.close();
     const modal = $("#conn-edit-modal");
     if (modal) modal.hidden = true;
   }
@@ -306,6 +308,7 @@
     refs.env.value = target.environment;
     renderExtraFields(refs.extra, target.tool, target.fields || {});
     refs.status.hidden = true;
+    window.OrbySelect?.sync(modal);
     modal.hidden = false;
     refs.name.focus();
   }
@@ -438,6 +441,8 @@
     renderScripts();
     const runCountEl = $("#tab-count-runs");
     if (runCountEl) runCountEl.textContent = String(state.runCount || 0);
+    window.OrbySelect?.enhance(document);
+    window.OrbySelect?.sync(document);
   }
 
   async function refreshState() {
@@ -470,7 +475,7 @@
         $("#profile-id").value = "";
         $("#profile-label").value = "";
         await refreshState();
-        showToast("Profile saved live.");
+        showToast("Profile saved.");
       } catch (err) {
         showToast(err.message, "error");
       }
@@ -564,7 +569,7 @@
         });
         onSaved();
         await refreshState();
-        showToast("Connection saved and live in production.");
+        showToast("Changes saved.");
       } catch (err) {
         showToast(err.message, "error");
       }
@@ -716,7 +721,7 @@
           }),
         });
         await refreshState();
-        showToast("Python IDE settings updated live.");
+        showToast("Python IDE settings saved.");
       } catch (err) {
         showToast(err.message, "error");
       }
@@ -863,7 +868,7 @@
         $("#backup-restore-file").value = "";
         $("#backup-restore-passphrase").value = "";
         await refreshState();
-        showToast("Backup restored and active in production.");
+        showToast("Backup restored.");
       } catch (err) {
         showToast(err.message, "error");
       }
@@ -954,7 +959,7 @@
       }
       const noteEl = $("#runs-retention-note");
       if (noteEl && typeof data.totalBytes === "number" && typeof data.maxTotalBytes === "number") {
-        noteEl.textContent = `Using ${formatByteSize(data.totalBytes)} of ${formatByteSize(data.maxTotalBytes)} (${data.retentionDays || 7}-day retention; oldest purged first).`;
+        noteEl.textContent = `Using ${formatByteSize(data.totalBytes)} of ${formatByteSize(data.maxTotalBytes)}`;
       }
       renderRunsTable();
     } catch (err) {

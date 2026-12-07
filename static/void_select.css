@@ -1,0 +1,166 @@
+/* Void Observatory custom select dropdowns (shared by Admin & Runner) */
+
+.cs-host {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.cs-native {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cs-trigger {
+  width: 100%;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out);
+}
+
+.cs-trigger:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--raised-2);
+}
+
+.cs-trigger:focus-visible,
+.cs-host.cs-open .cs-trigger {
+  outline: none;
+  border-color: var(--accent-edge);
+  background: var(--raised-2);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.cs-trigger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.cs-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cs-chev {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  color: var(--text-3);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform var(--dur-2) var(--ease-out);
+}
+
+.cs-host.cs-open .cs-chev {
+  transform: rotate(180deg);
+}
+
+.cs-menu {
+  position: fixed;
+  z-index: 240;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  background: var(--overlay);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-pop);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, .14) transparent;
+  animation: cs-in .14s var(--ease-out) both;
+}
+
+.cs-menu::-webkit-scrollbar { width: 8px; height: 8px; }
+.cs-menu::-webkit-scrollbar-track,
+.cs-menu::-webkit-scrollbar-corner { background: transparent; }
+.cs-menu::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: var(--pill);
+  background: rgba(255, 255, 255, .10);
+  background-clip: padding-box;
+}
+
+.cs-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 5px 9px;
+  border-radius: var(--r-sm);
+  color: var(--text-2);
+  font: 400 var(--fs-md)/1.3 var(--sans);
+  cursor: pointer;
+  transition: background-color var(--dur-1), color var(--dur-1);
+}
+
+.cs-option > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cs-option:hover,
+.cs-option.is-active {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.cs-option[aria-selected="true"] {
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.cs-option[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cs-check {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  color: var(--accent-2);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+}
+
+.cs-option[aria-selected="true"] .cs-check {
+  opacity: 1;
+}
+
+@keyframes cs-in {
+  from { opacity: 0; transform: translateY(-4px) scale(.98); }
+  to { opacity: 1; transform: none; }
+}

@@ -622,8 +622,9 @@ var pythonRunnerTemplate = template.Must(template.New("python-runner").Parse(`<!
   <title>Orby Script Runner</title>
   <link rel="icon" href="/static/icons/orby.svg" type="image/svg+xml">
   <script src="/static/experimental/init.js"></script>
-  <link rel="stylesheet" href="/static/experimental/tokens.css?v=3">
-  <link rel="stylesheet" href="/static/python_runner.css?v=10">
+  <link rel="stylesheet" href="/static/experimental/tokens.css?v=6">
+  <link rel="stylesheet" href="/static/void_select.css?v=1">
+  <link rel="stylesheet" href="/static/python_runner.css?v=13">
 </head>
 <body class="runner-body">
   <svg class="sprite" aria-hidden="true" focusable="false">
@@ -645,6 +646,7 @@ var pythonRunnerTemplate = template.Must(template.New("python-runner").Parse(`<!
         <a class="brand" href="/experimental/" aria-label="Back to Orby query workbench">
           <span class="brand-orb" aria-hidden="true">
             <img src="/static/icons/orby.svg" alt="">
+            <span class="brand-ring" aria-hidden="true"></span>
           </span>
           <span class="brand-type"><strong>Orby</strong><small>script runner</small></span>
         </a>
@@ -718,7 +720,7 @@ var pythonRunnerTemplate = template.Must(template.New("python-runner").Parse(`<!
         </form>
 
         <footer class="runner-form-foot">
-          <span class="runner-hint">Streamed live over SSE · <kbd>⌘</kbd><kbd>↵</kbd> run</span>
+          <span class="runner-hint"><kbd>⌘</kbd><kbd>↵</kbd> run</span>
           <button id="run" type="button" class="runner-run-btn" disabled>
             <span class="runner-run-orb" aria-hidden="true">
               <svg class="i run-play"><use href="#i-play"/></svg>
@@ -729,11 +731,11 @@ var pythonRunnerTemplate = template.Must(template.New("python-runner").Parse(`<!
         </footer>
       </section>
 
-      <section class="runner-output-pane" aria-label="Live output">
+      <section class="runner-output-pane" aria-label="Output">
         <div class="runner-pane-head">
           <div class="runner-pane-title">
-            <span class="eyebrow">Stream</span>
-            <h2>Live output <span class="sse-badge">SSE</span></h2>
+            <span class="eyebrow">Console</span>
+            <h2>Output</h2>
           </div>
           <div class="runner-head-actions">
             <span class="runner-out-meta" id="output-stats">0 lines</span>
@@ -761,7 +763,8 @@ var pythonRunnerTemplate = template.Must(template.New("python-runner").Parse(`<!
   </div>
 
   <script src="/static/vendor/orby-editor.js?v=3"></script>
-  <script src="/static/python_runner.js?v=7"></script>
+  <script src="/static/void_select.js?v=1"></script>
+  <script src="/static/python_runner.js?v=8"></script>
 </body>
 </html>`))
 

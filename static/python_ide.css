@@ -30,26 +30,6 @@ body ::-webkit-scrollbar-thumb:hover {
   background-clip: padding-box;
 }
 
-.operator-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  color: var(--text);
-  text-decoration: none;
-}
-.brand-mark {
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--r-md);
-  background: var(--raised);
-  border: 1px solid var(--line-strong);
-  filter: none;
-}
-.brand-mark img { width: 20px; height: 20px; display: block; }
-.brand-copy { display: grid; }
-
 .status-dot {
   display: inline-block;
   width: 6px;
@@ -68,9 +48,6 @@ body ::-webkit-scrollbar-thumb:hover {
   background: var(--panel);
   white-space: nowrap;
 }
-.python-topbar .brand-copy { line-height: 1.15; }
-.python-topbar .brand-copy strong { font-size: var(--fs-lg); font-weight: 560; letter-spacing: -.022em; }
-.python-topbar .brand-copy small { margin-top: 2px; color: var(--text-4); font: 500 var(--fs-2xs)/1 var(--mono); letter-spacing: .18em; text-transform: uppercase; }
 
 .python-context {
   min-width: 0;
@@ -431,9 +408,7 @@ kbd { min-width: 22px; height: 22px; display: inline-grid; place-items: center; 
 @media (max-width: 720px) {
   body { grid-template-rows: 48px minmax(0, 1fr) 52px; }
   .python-context, .auth-badge { display: none; }
-  .workspace { grid-template-columns: 1fr; grid-template-rows: minmax(120px, .42fr) minmax(260px, 1fr) minmax(180px, .7fr); }
-  .preset-pane { max-height: none; border-right: 0; border-bottom: 1px solid var(--line); }
-  .preset-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+  .workspace { grid-template-columns: 1fr; grid-template-rows: 176px minmax(240px, 1fr) minmax(170px, .7fr); }
   .pane + .pane { border-left: 0; border-top: 1px solid var(--line); }
   .output-pane { grid-column: auto; min-height: 0; }
   .python-footer { padding-left: 10px; }
@@ -516,7 +491,8 @@ footer, .python-footer { background: var(--glass); border-top: 1px solid var(--l
   color: #fff; font-size: var(--fs-md); font-weight: 560;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 10px 26px -12px var(--accent-edge);
 }
-.python-copy, .python-logout { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; border: 1px solid var(--line); border-radius: var(--r-sm); background: transparent; color: var(--text-3); font-size: var(--fs-xs); font-weight: 500; }
+.python-copy, .python-logout { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; border: 1px solid var(--line); border-radius: var(--r-md); background: transparent; color: var(--text-3); font-size: var(--fs-xs); font-weight: 500; }
+.python-footer .python-copy { padding: 0 14px; font-size: var(--fs-md); }
 .python-copy:hover, .python-logout:hover { background: var(--hover); border-color: var(--line-strong); color: var(--text); }
 #delete-script:hover, #delete-script:focus-visible { border-color: rgba(255, 100, 112, .45); background: var(--danger-soft); color: var(--danger); }
 .python-runtime form .python-logout:hover, .python-runtime form .python-logout:focus-visible { border-color: rgba(255, 100, 112, .45); background: var(--danger-soft); color: var(--danger); }
@@ -533,9 +509,14 @@ footer, .python-footer { background: var(--glass); border-top: 1px solid var(--l
 }
 
 .preset-pane { display: flex; flex-direction: column; }
-.pane-section { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pane-section { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .pane-section + .pane-section { border-top: 1px solid var(--line); }
 .pane-section .preset-list { flex: 1; }
+@media (max-width: 720px) {
+  .preset-pane { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr); max-height: none; border-right: 0; border-bottom: 1px solid var(--line); }
+  .pane-section + .pane-section { border-top: 0; border-left: 1px solid var(--line); }
+  .preset-list { display: grid; grid-template-columns: 1fr; }
+}
 .script-item { cursor: pointer; grid-template-columns: auto minmax(0, 1fr) auto; padding: 8px 10px; min-height: 50px; }
 .script-item .script-badge { color: var(--accent-2); border-color: var(--accent-edge); background: var(--accent-soft); }
 .script-item.is-active { border-color: var(--accent-edge); background: var(--accent-soft); color: var(--text); }
@@ -585,16 +566,17 @@ footer, .python-footer { background: var(--glass); border-top: 1px solid var(--l
   font-weight: 560;
 }
 .ide-modal-close {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   display: grid;
   place-items: center;
   border: 1px solid var(--line);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--text-3);
-  font-size: 13px;
+  font-size: 16px;
+  line-height: 1;
 }
 .ide-modal-close:hover { background: var(--hover); color: var(--text); border-color: var(--line-strong); }
 .ide-modal-msg { margin: 0; color: var(--text-2); font-size: var(--fs-sm); line-height: 1.5; }
@@ -626,15 +608,15 @@ footer, .python-footer { background: var(--glass); border-top: 1px solid var(--l
   justify-content: flex-end;
   gap: 8px;
 }
-.ide-modal-actions .python-copy { height: 34px; padding: 0 14px; font-size: var(--fs-sm); }
+.ide-modal-actions .python-copy { height: 34px; padding: 0 14px; font-size: var(--fs-md); border-radius: var(--r-md); }
 #ide-modal-confirm {
   height: 34px;
-  padding: 0 16px;
+  padding: 0 14px;
   border: 0;
   border-radius: var(--r-md);
   background: linear-gradient(135deg, var(--accent-2), var(--accent) 60%, var(--accent-3));
   color: #fff;
-  font-size: var(--fs-sm);
+  font-size: var(--fs-md);
   font-weight: 560;
 }
 #ide-modal-confirm.is-danger {

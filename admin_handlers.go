@@ -352,14 +352,18 @@ var adminAuthTemplate = template.Must(template.New("admin-auth").Parse(`<!doctyp
   <title>{{.Title}} · Orby</title>
   <link rel="icon" href="/static/icons/orby.svg" type="image/svg+xml">
   <script src="/static/experimental/init.js"></script>
-  <link rel="stylesheet" href="/static/experimental/tokens.css?v=3">
-  <link rel="stylesheet" href="/static/admin/admin.css?v=6">
+  <link rel="stylesheet" href="/static/experimental/tokens.css?v=6">
+  <link rel="stylesheet" href="/static/void_select.css?v=1">
+  <link rel="stylesheet" href="/static/admin/admin.css?v=13">
 </head>
 <body class="admin-auth-body">
   <main class="admin-auth-card">
-    <a class="admin-brand" href="/experimental/" aria-label="Back to Orby workbench">
-      <span class="admin-brand-mark"><img src="/static/icons/orby.svg" alt=""></span>
-      <span class="admin-brand-copy"><strong>Orby</strong><small>observatory</small></span>
+    <a class="brand" href="/experimental/" aria-label="Back to Orby workbench">
+      <span class="brand-orb" aria-hidden="true">
+        <img src="/static/icons/orby.svg" alt="">
+        <span class="brand-ring" aria-hidden="true"></span>
+      </span>
+      <span class="brand-type"><strong>Orby</strong><small>admin console</small></span>
     </a>
     <div class="admin-auth-copy">
       <p class="admin-eyebrow">{{.Eyebrow}}</p>
@@ -407,22 +411,22 @@ var adminDashboardTemplate = template.Must(template.New("admin-dashboard").Parse
   <title>Admin Panel · Orby</title>
   <link rel="icon" href="/static/icons/orby.svg" type="image/svg+xml">
   <script src="/static/experimental/init.js"></script>
-  <link rel="stylesheet" href="/static/experimental/tokens.css?v=3">
-  <link rel="stylesheet" href="/static/admin/admin.css?v=6">
+  <link rel="stylesheet" href="/static/experimental/tokens.css?v=6">
+  <link rel="stylesheet" href="/static/void_select.css?v=1">
+  <link rel="stylesheet" href="/static/admin/admin.css?v=13">
 </head>
 <body class="admin-body">
   <header class="admin-topbar">
     <div class="admin-topbar-left">
-      <a class="admin-brand" href="/experimental/" aria-label="Back to Orby workbench">
-        <span class="admin-brand-mark"><img src="/static/icons/orby.svg" alt=""></span>
-        <span class="admin-brand-copy"><strong>Orby</strong><small>admin console</small></span>
+      <a class="brand" href="/experimental/" aria-label="Back to Orby workbench">
+        <span class="brand-orb" aria-hidden="true">
+          <img src="/static/icons/orby.svg" alt="">
+          <span class="brand-ring" aria-hidden="true"></span>
+        </span>
+        <span class="brand-type"><strong>Orby</strong><small>admin console</small></span>
       </a>
-      <span class="admin-live-badge" title="Changes apply immediately in production without restart">
-        <span class="admin-live-dot"></span>Live runtime sync
-      </span>
     </div>
     <div class="admin-topbar-right">
-      <span class="admin-user-pill" id="current-admin-pill">{{.Username}}</span>
       <a class="admin-ghost-btn" href="/experimental/">Workbench</a>
       <a class="admin-ghost-btn" id="admin-runner-link" href="/runner">Runner</a>
       <a class="admin-ghost-btn" id="admin-ide-link" href="{{.PythonPath}}"{{if not .PythonEnabled}} hidden{{end}}>Python IDE</a>
@@ -625,10 +629,10 @@ var adminDashboardTemplate = template.Must(template.New("admin-dashboard").Parse
       <div class="admin-card">
         <div class="admin-card-head">
           <div>
-            <p class="admin-eyebrow">7 Days · 100 MB Cap</p>
+            <p class="admin-eyebrow">Execution History</p>
             <h2>Script Execution Logs</h2>
           </div>
-          <span class="admin-user-pill" id="runs-retention-note">100.0 MB cap · 7-day retention</span>
+          <span class="admin-user-pill" id="runs-retention-note">Using 0 B of 100.0 MB</span>
         </div>
         <div class="admin-card-body">
           <div class="admin-runs-toolbar">
@@ -708,7 +712,7 @@ var adminDashboardTemplate = template.Must(template.New("admin-dashboard").Parse
         </label>
         <p class="admin-modal-error" id="admin-modal-error" role="alert" hidden></p>
         <div class="admin-modal-actions">
-          <button type="button" class="admin-btn" id="admin-modal-cancel">Cancel</button>
+          <button type="button" class="admin-btn admin-btn-ghost" id="admin-modal-cancel">Cancel</button>
           <button type="submit" class="admin-btn admin-btn-primary" id="admin-modal-confirm">Confirm</button>
         </div>
       </form>
@@ -722,7 +726,7 @@ var adminDashboardTemplate = template.Must(template.New("admin-dashboard").Parse
           <p class="admin-eyebrow">Preset Databases</p>
           <h3 id="conn-edit-title">Edit connection</h3>
         </div>
-        <button type="button" class="admin-icon-btn" id="conn-edit-close" aria-label="Close">✕</button>
+        <button type="button" class="admin-icon-btn" id="conn-edit-close" aria-label="Close">×</button>
       </div>
       <form id="conn-edit-form" class="admin-form-grid">
         <label>Profile
@@ -758,7 +762,7 @@ var adminDashboardTemplate = template.Must(template.New("admin-dashboard").Parse
         <div id="conn-edit-extra-fields" class="admin-extra-fields"></div>
         <div class="admin-form-actions">
           <button type="button" class="admin-btn" id="conn-edit-test-btn">Test connection</button>
-          <button type="button" class="admin-ghost-btn" id="conn-edit-cancel">Cancel</button>
+          <button type="button" class="admin-btn admin-btn-ghost" id="conn-edit-cancel">Cancel</button>
           <button type="submit" class="admin-btn admin-btn-primary" id="conn-edit-save-btn">Save changes</button>
         </div>
         <div id="conn-edit-test-status" class="admin-inline-status" hidden></div>
@@ -788,7 +792,8 @@ var adminDashboardTemplate = template.Must(template.New("admin-dashboard").Parse
     </div>
   </div>
 
-  <script src="/static/admin/admin.js?v=8"></script>
+  <script src="/static/void_select.js?v=1"></script>
+  <script src="/static/admin/admin.js?v=11"></script>
 </body>
 </html>`))
 

@@ -80,43 +80,6 @@ body.admin-body {
   gap: 18px;
 }
 
-.admin-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--text);
-  text-decoration: none;
-}
-
-.admin-brand-mark {
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--r-md);
-  background: var(--raised);
-  border: 1px solid var(--line-strong);
-}
-
-.admin-brand-mark img {
-  display: block;
-  width: 20px;
-  height: 20px;
-}
-
-.admin-brand-copy strong {
-  display: block;
-  font-size: var(--fs-lg);
-  line-height: 1.1;
-}
-
-.admin-brand-copy small {
-  display: block;
-  font-size: var(--fs-xs);
-  color: var(--text-3);
-  letter-spacing: 0.04em;
-}
-
 .admin-eyebrow {
   margin: 0 0 4px;
   font-size: var(--fs-xs);
@@ -240,37 +203,23 @@ input[type="checkbox"] {
   flex-wrap: wrap;
 }
 
-.admin-live-badge {
+.admin-user-pill {
+  height: 30px;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: var(--pill);
-  border: 1px solid var(--line-strong);
-  background: var(--ok-soft);
-  color: var(--ok);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-}
-
-.admin-live-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ok);
-}
-
-.admin-user-pill {
-  padding: 5px 10px;
+  padding: 0 11px;
   border-radius: var(--pill);
   border: 1px solid var(--line-strong);
   background: var(--raised);
   color: var(--text-2);
   font-family: var(--mono);
   font-size: var(--fs-sm);
+  line-height: 1;
 }
 
 .admin-logout-form {
+  display: inline-flex;
+  align-items: center;
   margin: 0;
 }
 
@@ -285,13 +234,16 @@ input[type="checkbox"] {
   font: inherit;
   font-size: var(--fs-md);
   font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
   text-decoration: none;
   transition: background var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
 }
 
 .admin-btn {
-  padding: 8px 14px;
+  height: 36px;
+  padding: 0 14px;
   border: 1px solid var(--line-strong);
   background: var(--raised-2);
   color: var(--text);
@@ -336,10 +288,17 @@ input[type="checkbox"] {
 
 .admin-ghost-btn,
 .admin-icon-btn {
-  padding: 6px 11px;
+  height: 30px;
+  padding: 0 11px;
   border: 1px solid var(--line);
   background: transparent;
   color: var(--text-2);
+}
+
+.admin-icon-btn {
+  width: 30px;
+  padding: 0;
+  font-size: 16px;
 }
 
 .admin-ghost-btn:hover,
@@ -347,6 +306,15 @@ input[type="checkbox"] {
   border-color: var(--line-strong);
   background: var(--raised);
   color: var(--text);
+}
+
+.admin-row-actions .admin-btn,
+.admin-row-actions .admin-ghost-btn,
+.admin-table .admin-btn,
+.admin-table .admin-ghost-btn {
+  height: 30px;
+  padding: 0 11px;
+  font-size: var(--fs-sm);
 }
 
 .admin-btn:disabled {
@@ -467,7 +435,7 @@ input[type="checkbox"] {
 
 .admin-grid-two {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
   gap: 20px;
   align-items: start;
 }
@@ -483,6 +451,7 @@ input[type="checkbox"] {
 
 .admin-card-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
@@ -640,8 +609,27 @@ input[type="checkbox"] {
 
 .admin-runs-toolbar select,
 .admin-runs-toolbar input,
-.admin-runs-toolbar .admin-btn {
+.admin-runs-toolbar .admin-btn,
+.admin-runs-toolbar .cs-trigger {
   height: 36px;
+}
+
+.admin-form-grid .cs-trigger,
+.admin-modal-form .cs-trigger {
+  min-height: 37px;
+}
+
+.admin-runs-toolbar select,
+.admin-runs-toolbar input {
+  padding: 0 11px;
+  font-size: var(--fs-md);
+}
+
+#runs-table-wrap .admin-table td:first-child,
+#runs-table-wrap .admin-table td:nth-child(5),
+#runs-table-wrap .admin-table td:nth-child(6),
+#runs-table-wrap .admin-table td:last-child {
+  white-space: nowrap;
 }
 
 .admin-submeta {
@@ -756,6 +744,10 @@ input[type="checkbox"] {
   box-shadow: var(--shadow-pop);
   display: grid;
   gap: 14px;
+}
+
+.admin-modal > * {
+  min-width: 0;
 }
 
 .admin-modal-wide {

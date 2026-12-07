@@ -112,16 +112,6 @@
 }
 .runner-head-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 
-.sse-badge {
-  padding: 2px 5px;
-  border: 1px solid rgba(84, 224, 232, .28);
-  border-radius: var(--r-xs);
-  background: var(--cyan-soft);
-  color: var(--cyan);
-  font: 600 var(--fs-2xs)/1 var(--mono);
-  letter-spacing: .06em;
-}
-
 .runner-search-wrap { padding: 10px 10px 6px; flex: 0 0 auto; }
 .search-field {
   position: relative;
@@ -359,8 +349,10 @@
 }
 .runner-arg-val input[type="text"],
 .runner-arg-val input[type="number"],
-.runner-arg-val select { height: 32px; padding: 0 9px; }
+.runner-arg-val select,
+.runner-arg-val .cs-trigger { height: 32px; min-height: 32px; padding: 0 9px; border-color: var(--line); border-radius: var(--r-sm); font: 400 var(--fs-md)/1.4 var(--mono); }
 .runner-arg-val select option { background: var(--panel); color: var(--text); }
+.runner-body .cs-option { font-family: var(--mono); font-size: var(--fs-xs); }
 .runner-arg-val input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
 .runner-arg-val textarea { resize: vertical; min-height: 68px; }
 .runner-arg-val input:focus,
@@ -372,7 +364,8 @@
 }
 .runner-form-row.has-error input,
 .runner-form-row.has-error select,
-.runner-form-row.has-error textarea {
+.runner-form-row.has-error textarea,
+.runner-form-row.has-error .cs-trigger {
   border-color: var(--danger);
   box-shadow: 0 0 0 2px var(--danger-soft);
 }
@@ -401,7 +394,7 @@
   gap: 5px;
   padding: 0 9px;
   border: 1px dashed var(--line-strong);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--text-3);
   font: 500 var(--fs-xs)/1 var(--sans);

@@ -235,9 +235,10 @@ kbd {
   mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 0);
   animation: spin 9s linear infinite;
 }
+@keyframes spin { to { rotate: 360deg; } }
 .brand-type { display: grid; line-height: 1.15; }
 .brand-type strong { font-size: var(--fs-lg); font-weight: 560; letter-spacing: -.022em; }
-.brand-type small { margin-top: 2px; color: var(--text-4); font: 500 var(--fs-2xs)/1 var(--mono); letter-spacing: .18em; text-transform: uppercase; }
+.brand-type small { margin-top: 2px; color: var(--text-3); font: 600 var(--fs-2xs)/1 var(--mono); letter-spacing: .18em; text-transform: uppercase; }
 
 .readonly-chip {
   height: 22px;
@@ -264,11 +265,11 @@ kbd {
 .inspector-toggle { display: grid; }
 
 /* 5. Workspace + rail ------------------------------------------------------ */
-.workspace { --inspector-w: var(--pre-inspector-w, 332px); position: relative; display: grid; grid-template-columns: 272px minmax(0, 1fr) var(--inspector-w); min-height: 0; height: 100%; }
+.workspace { --inspector-w: var(--pre-inspector-w, 332px); position: relative; display: grid; grid-template-columns: 288px minmax(0, 1fr) var(--inspector-w); min-height: 0; height: 100%; }
 .workspace.rail-closed,
 html.pre-rail-closed .workspace { grid-template-columns: 0 minmax(0, 1fr) var(--inspector-w); }
 .workspace.inspector-closed,
-html.pre-inspector-closed .workspace { grid-template-columns: 272px minmax(0, 1fr) 0; }
+html.pre-inspector-closed .workspace { grid-template-columns: 288px minmax(0, 1fr) 0; }
 .workspace.rail-closed.inspector-closed,
 html.pre-rail-closed.pre-inspector-closed .workspace,
 html.pre-rail-closed .workspace.inspector-closed,
@@ -289,11 +290,10 @@ html.pre-inspector-closed .inspector { display: none; }
   background: var(--panel);
   transition: background-color var(--dur-3) ease;
 }
-.rail-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 13px 12px 10px 14px; }
+.rail-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 13px 10px 10px 12px; }
+.rail-head .eyebrow { white-space: nowrap; letter-spacing: .13em; }
 .rail-head h1 { margin-top: 2px; color: var(--text); font-size: var(--fs-lg); font-weight: 560; letter-spacing: -.018em; }
 .rail-head-actions { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
-.rail-head-actions .icon-btn { width: 28px; height: 28px; }
-.rail-head-actions .icon-btn .i { width: 14px; height: 14px; }
 .rail-tools { display: flex; align-items: center; gap: 8px; padding: 0 12px 10px 14px; }
 .mini-seg { display: inline-flex; gap: 1px; padding: 2px; border: 1px solid var(--line); border-radius: var(--r-md); background: rgba(0, 0, 0, .24); }
 .mini-seg button {

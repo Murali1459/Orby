@@ -315,6 +315,7 @@
     }
 
     renderCustom();
+    window.OrbySelect?.enhance(argsFields);
     $("#add-arg")?.addEventListener("click", () => {
       customArgs.push({ key: "", value: "" });
       renderCustom();
